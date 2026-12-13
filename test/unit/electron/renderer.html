@@ -40,7 +40,15 @@
 
 		const outdir = argv.build ? 'out-build' : 'out';
 		const basePath = require('path').join(__dirname, `../../../${outdir}/`);
-		const baseUrl = require('url').pathToFileURL(basePath);
+		// Use HTTP when the main process provides a module HTTP server base URL.
+		// Chromium's file:// connection pool is limited (~50 concurrent connections),
+		// which causes "Failed to fetch dynamically imported module" errors when a
+		// module has many direct imports. HTTP has a much higher connection limit.
+		const moduleHttpBaseUrl = urlParams.get('moduleHttpBaseUrl');
+		globalThis._VSCODE_MODULE_HTTP_BASE_URL = moduleHttpBaseUrl;
+		const baseUrl = moduleHttpBaseUrl
+			? new URL(`${outdir}/`, moduleHttpBaseUrl)
+			: require('url').pathToFileURL(basePath);
 
 		// Tests run in a renderer that IS node-enabled. So we will encounter imports for node-modules which isn't
 		// supported by blink/chromium. To work around this, we generate an import map that maps all node modules

@@ -430,6 +430,78 @@ app.on('ready', async () => {
 	if (!remoteResourceServerAddress || typeof remoteResourceServerAddress === 'string') {
 		throw new Error('Remote resource test server did not bind to a TCP port');
 	}
+	// Serve the project root over HTTP so that module imports use HTTP instead of file://.
+	// Chromium's file:// connection pool is limited (~50 concurrent connections), which
+	// causes "Failed to fetch dynamically imported module" errors when a module has many
+	// direct imports. HTTP has a much higher connection limit.
+	const projectRoot = path.join(__dirname, '../../..');
+	const httpContentTypes = {
+		'.js': 'application/javascript',
+		'.css': 'text/css',
+		'.json': 'application/json',
+		'.html': 'text/html',
+		'.map': 'application/json',
+		'.svg': 'image/svg+xml',
+		'.png': 'image/png',
+		'.jpg': 'image/jpeg',
+		'.gif': 'image/gif',
+		'.woff': 'font/woff',
+		'.woff2': 'font/woff2',
+		'.ttf': 'font/ttf',
+		'.eot': 'application/vnd.ms-fontobject',
+	};
+	const moduleHttpServer = http.createServer((request, response) => {
+		if (request.method === 'OPTIONS') {
+			response.writeHead(204, {
+				'Access-Control-Allow-Origin': '*',
+				'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+				'Access-Control-Allow-Headers': '*',
+			});
+			response.end();
+			return;
+		}
+		const requestUrl = new URL(request.url, 'http://127.0.0.1');
+		const filePath = path.join(projectRoot, decodeURIComponent(requestUrl.pathname));
+		if (!filePath.startsWith(projectRoot + path.sep) && filePath !== projectRoot) {
+			response.writeHead(403);
+			response.end('Forbidden');
+			return;
+		}
+		promises.stat(filePath).then(stats => {
+			if (!stats.isFile()) {
+				response.writeHead(404, { 'Access-Control-Allow-Origin': '*' });
+				response.end('Not Found');
+				return;
+			}
+			promises.readFile(filePath).then(data => {
+				const ext = path.extname(filePath).toLowerCase();
+				response.writeHead(200, {
+					'Content-Type': httpContentTypes[ext] || 'application/octet-stream',
+					// The page is a file:// page (origin "null"). ES modules and CSS
+					// @import are fetched with CORS, so the server must allow the
+					// null origin for both module loading and CSS loading to work.
+					'Access-Control-Allow-Origin': '*',
+				});
+				response.end(data);
+			}).catch(() => {
+				response.writeHead(500, { 'Access-Control-Allow-Origin': '*' });
+				response.end('Internal Server Error');
+			});
+		}).catch(() => {
+			response.writeHead(404, { 'Access-Control-Allow-Origin': '*' });
+			response.end('Not Found');
+		});
+	});
+	await new Promise((resolve, reject) => {
+		moduleHttpServer.once('error', reject);
+		moduleHttpServer.listen(0, '127.0.0.1', () => resolve());
+	});
+	const moduleHttpServerAddress = moduleHttpServer.address();
+	if (!moduleHttpServerAddress || typeof moduleHttpServerAddress === 'string') {
+		throw new Error('Module HTTP server did not bind to a TCP port');
+	}
+	const moduleHttpBaseUrl = `http://127.0.0.1:${moduleHttpServerAddress.port}/`;
+	app.on('before-quit', () => moduleHttpServer.close());
 	protocol.handle('vscode-remote-resource', createRemoteResourceRequestHandler({ warn() { } }));
 	ipcMain.handle('vscode:test-platform-request', async (_event, options, cancelOnRedirect = false, cancelOnBody = false) => {
 		const [{ nodeRequest }, { CancellationTokenSource }, { streamToBuffer }] = await Promise.all([
@@ -735,6 +807,7 @@ app.on('ready', async () => {
 
 		const target = url.pathToFileURL(path.join(__dirname, 'renderer.html'));
 		target.searchParams.set('argv', JSON.stringify(runArgs));
+		target.searchParams.set('moduleHttpBaseUrl', moduleHttpBaseUrl);
 		win.loadURL(target.href);
 
 		const runner = new IPCRunner(win);
