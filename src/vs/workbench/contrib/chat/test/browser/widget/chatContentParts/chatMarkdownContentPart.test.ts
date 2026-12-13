@@ -56,6 +56,7 @@ import { ChatContentMarkdownRenderer } from '../../../../browser/widget/chatCont
 import { EditorPool, DiffEditorPool } from '../../../../browser/widget/chatContentParts/chatContentCodePools.js';
 import { CodeBlockPart, ICodeBlockData } from '../../../../browser/widget/chatContentParts/codeBlockPart.js';
 import { IChatOutputRendererService, type RenderedOutputPart } from '../../../../browser/chatOutputItemRenderer.js';
+import { IChatRepetitionWarningService } from '../../../../browser/chatRepetitionWarningService.js';
 import { IChatOutputPartStateCache, IOutputPartState } from '../../../../browser/widget/chatContentParts/chatOutputPartStateCache.js';
 import { IChatRequestViewModel, IChatResponseViewModel } from '../../../../common/model/chatViewModel.js';
 import { IChatContentInlineReference } from '../../../../common/chatService/chatService.js';
@@ -277,6 +278,17 @@ suite('ChatMarkdownContentPart', () => {
 			_serviceBrand: undefined,
 			get: key => outputStateCache.get(key),
 			set: (key, state) => outputStateCache.set(key, state),
+		});
+
+		instantiationService.stub(IChatRepetitionWarningService, {
+			_serviceBrand: undefined,
+			onDidChange: Event.None,
+			maxDetected: undefined,
+			setLength: () => { },
+			remove: () => { },
+			isSessionRepeating: () => false,
+			markRecoveryMessage: () => { },
+			isRecoveryMessage: () => false,
 		});
 
 		// Stub view descriptor service

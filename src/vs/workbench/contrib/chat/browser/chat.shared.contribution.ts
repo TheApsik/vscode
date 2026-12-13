@@ -250,6 +250,8 @@ import { ChatPetWidgetService, IChatPetWidgetService } from './widget/chatPetWid
 import { ChatPromoNotificationContribution } from './chatPromoNotification.js';
 import { ChatExpNotificationContribution } from './expNotification/chatExpNotificationContribution.js';
 import { ChatQuotaNotificationContribution } from './chatQuotaNotification.js';
+import { ChatRepetitionWarningNotificationContribution } from './chatRepetitionWarningService.js';
+import { ChatRepetitionModelDetectorContribution } from './chatRepetitionModelDetector.js';
 import { ChatRepoInfoContribution } from './chatRepoInfo.js';
 import { ChatSetupContribution, ChatTeardownContribution } from './chatSetup/chatSetupContributions.js';
 import { ChatEntitlementSimulationContribution, SimulateChatEntitlementAction } from './chatSetup/chatEntitlementSimulation.js';
@@ -693,6 +695,18 @@ configurationRegistry.registerConfiguration({
 			],
 			description: nls.localize('chat.experimental.incrementalRendering.buffering', "Controls how content is buffered before rendering during incremental rendering. Lower buffering levels render faster but may show incomplete sentences or partially formed markdown."),
 			default: 'word',
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorEnabled]: {
+			type: 'boolean',
+			description: nls.localize('chat.experimental.repetitionMonitor.enabled', "Scans streaming chat responses for repeated token generation and highlights the repeated segments. The highlight color encodes how deeply nested the repetition is."),
+			default: true,
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorWarningThreshold]: {
+			type: 'number',
+			description: nls.localize('chat.experimental.repetitionMonitor.warningThreshold', "Minimum number of repeated characters that must be detected in a streaming response before the repetition is reported and a warning notification is shown. Lower values are more sensitive but may produce false positives."),
+			default: 300,
 			tags: ['experimental'],
 		},
 		[ChatConfiguration.CollapseCompletedResponses]: {
@@ -3522,6 +3536,8 @@ registerWorkbenchContribution2(ChatEntitlementSimulationContribution.ID, ChatEnt
 registerAction2(SimulateChatEntitlementAction);
 registerWorkbenchContribution2(ChatMicrosoftSignInProbeContribution.ID, ChatMicrosoftSignInProbeContribution, WorkbenchPhase.Eventually);
 registerWorkbenchContribution2(ChatQuotaNotificationContribution.ID, ChatQuotaNotificationContribution, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(ChatRepetitionWarningNotificationContribution.ID, ChatRepetitionWarningNotificationContribution, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(ChatRepetitionModelDetectorContribution.ID, ChatRepetitionModelDetectorContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(ChatPromoNotificationContribution.ID, ChatPromoNotificationContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(ChatExpNotificationContribution.ID, ChatExpNotificationContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(HasByokModelsContribution.ID, HasByokModelsContribution, WorkbenchPhase.BlockRestore);

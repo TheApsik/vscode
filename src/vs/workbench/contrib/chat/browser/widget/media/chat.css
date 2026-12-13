@@ -282,6 +282,16 @@
 	animation: ellipsis steps(4, end) 1s infinite;
 }
 
+.interactive-item-container.has-repetition-indicator {
+	border: 1px solid var(--vscode-editorWarning-foreground);
+	border-radius: 6px;
+}
+
+.interactive-item-container.has-recovery-indicator {
+	border: 2px solid var(--vscode-editorWarning-foreground);
+	border-radius: 6px;
+}
+
 .interactive-item-container .header .avatar-container {
 	display: flex;
 	pointer-events: none;

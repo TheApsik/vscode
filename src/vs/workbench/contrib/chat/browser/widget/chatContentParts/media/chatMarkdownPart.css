@@ -15,6 +15,16 @@
 		line-height: normal;
 	}
 
+	/* Highlight for segments that the repetition monitor detected as repeated
+	   token generation. Styled like an intrinsic text property (similar to how
+	   **bold** renders as <strong>): a background tint on the text itself, not
+	   a frame around it. The hue encodes the repetition layer: the innermost
+	   repetition is layer 1 (red), each deeper expansion shifts the hue by 60°. */
+	.chat-repeated-segment {
+		background-color: hsl(calc((var(--repetition-layer, 1) - 1) * 60) 90% 60% / 0.55);
+		border-radius: 2px;
+	}
+
 	.katex-display .katex {
 		margin: auto;
 		width: fit-content;

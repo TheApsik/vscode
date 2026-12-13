@@ -24,6 +24,7 @@ import { ITelemetryService } from '../../../../../../../platform/telemetry/commo
 import { TestTelemetryService } from '../../../../../../../platform/telemetry/test/common/testTelemetryService.js';
 import { ChatCollapsibleContentPart } from '../../../../browser/widget/chatContentParts/chatCollapsibleContentPart.js';
 import { ChatThinkingContentPart, maybePickFunWorkingMessage, splitReasoningSummaryRows } from '../../../../browser/widget/chatContentParts/chatThinkingContentPart.js';
+import { IChatRepetitionWarningService } from '../../../../browser/chatRepetitionWarningService.js';
 import { getToolInvocationIcon } from '../../../../browser/widget/chatContentParts/toolInvocationParts/chatToolPartUtilities.js';
 import { IChatExternalEdit, IChatMarkdownContent, IChatTerminalToolInvocationData, IChatThinkingPart, IChatToolInvocation, IChatToolInvocationSerialized, ToolConfirmKind } from '../../../../common/chatService/chatService.js';
 import { IChatContentPartDiffData, IChatContentPartRenderContext, InlineTextModelCollection } from '../../../../browser/widget/chatContentParts/chatContentParts.js';
@@ -176,6 +177,17 @@ suite('ChatThinkingContentPart', () => {
 		instantiationService.stub(ILanguageModelsService, mockLanguageModelsService);
 		instantiationService.stub(IAgentHostService, new class extends mock<IAgentHostService>() { }());
 		instantiationService.stub(IChatUtilityModelService, store.add(instantiationService.createInstance(ChatUtilityModelService)));
+
+		instantiationService.stub(IChatRepetitionWarningService, {
+			_serviceBrand: undefined,
+			onDidChange: Event.None,
+			maxDetected: undefined,
+			setLength: () => { },
+			remove: () => { },
+			isSessionRepeating: () => false,
+			markRecoveryMessage: () => { },
+			isRecoveryMessage: () => false,
+		});
 	});
 
 	teardown(() => {
