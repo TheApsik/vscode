@@ -88,6 +88,7 @@ suite('AgentSessionsDataSource', () => {
 		id: string;
 		label: string;
 		status: ChatSessionStatus;
+		statusKnown: boolean;
 		isArchived: boolean;
 		isPinned: boolean;
 		isRead: boolean;
@@ -106,6 +107,7 @@ suite('AgentSessionsDataSource', () => {
 			providerLabel: 'Test',
 			resource: overrides.resource ?? URI.parse(`test://session/${overrides.id ?? 'default'}`),
 			status: overrides.status ?? ChatSessionStatus.Completed,
+			statusKnown: overrides.statusKnown,
 			label: overrides.label ?? `Session ${overrides.id ?? 'default'}`,
 			icon: Codicon.terminal,
 			timing: {
@@ -259,6 +261,82 @@ suite('AgentSessionsDataSource', () => {
 				onlyCompletedHasChildren: false,
 				included: ['Session side', 'Session sibling'],
 				archivedParent: ['Session side'],
+			});
+		});
+
+		test('groups finished subagents under a Finished section, newest first', () => {
+			const now = Date.now();
+			const parent = createMockSession({
+				id: 'parent',
+				children: [
+					createMockSession({ id: 'old-finished', status: ChatSessionStatus.Completed, statusKnown: true, startTime: now - 3 * ONE_DAY }),
+					createMockSession({ id: 'new-finished', status: ChatSessionStatus.Failed, statusKnown: true, startTime: now - ONE_DAY }),
+					createMockSession({ id: 'active', status: ChatSessionStatus.InProgress, statusKnown: true, startTime: now }),
+				],
+			});
+			const dataSource = disposables.add(new AgentSessionsDataSource(createMockFilter({ groupBy: undefined }), createMockSorter()));
+
+			const result = Array.from(dataSource.getChildren(parent));
+			const finishedSection = result.find((item): item is IAgentSessionSection => isAgentSessionSection(item) && item.section === AgentSessionSection.Finished);
+
+			assert.deepStrictEqual({
+				// Active subagents come first, then the Finished group
+				topLevel: result.map(item => isAgentSession(item) ? item.label : isAgentSessionSection(item) ? `section:${item.section}` : 'other'),
+				finishedPresent: !!finishedSection,
+				finishedLabel: finishedSection?.label,
+				finishedId: finishedSection?.id,
+				finishedSessions: finishedSection?.sessions.map(session => session.label),
+			}, {
+				topLevel: ['Session active', 'section:finished'],
+				finishedPresent: true,
+				finishedLabel: 'Finished',
+				finishedId: 'test://session/parent',
+				finishedSessions: ['Session new-finished', 'Session old-finished'],
+			});
+		});
+
+		test('does not create a Finished section when no subagent is finished', () => {
+			const now = Date.now();
+			const parent = createMockSession({
+				id: 'parent',
+				children: [
+					createMockSession({ id: 'a', status: ChatSessionStatus.InProgress, statusKnown: true, startTime: now }),
+					createMockSession({ id: 'b', status: ChatSessionStatus.NeedsInput, statusKnown: true, startTime: now - ONE_DAY }),
+				],
+			});
+			const dataSource = disposables.add(new AgentSessionsDataSource(createMockFilter({ groupBy: undefined }), createMockSorter()));
+
+			const result = Array.from(dataSource.getChildren(parent));
+			assert.deepStrictEqual({
+				hasFinishedSection: result.some(item => isAgentSessionSection(item) && item.section === AgentSessionSection.Finished),
+				children: result.filter(isAgentSession).map(child => child.label),
+			}, {
+				hasFinishedSection: false,
+				children: ['Session a', 'Session b'],
+			});
+		});
+
+		test('keeps subagents with an unknown status out of the Finished section', () => {
+			const now = Date.now();
+			const parent = createMockSession({
+				id: 'parent',
+				children: [
+					// statusKnown unset (undefined) — provider did not report a status
+					createMockSession({ id: 'unknown', status: ChatSessionStatus.Completed, startTime: now - 2 * ONE_DAY }),
+					createMockSession({ id: 'finished', status: ChatSessionStatus.Completed, statusKnown: true, startTime: now - ONE_DAY }),
+				],
+			});
+			const dataSource = disposables.add(new AgentSessionsDataSource(createMockFilter({ groupBy: undefined }), createMockSorter()));
+
+			const result = Array.from(dataSource.getChildren(parent));
+			const finishedSection = result.find((item): item is IAgentSessionSection => isAgentSessionSection(item) && item.section === AgentSessionSection.Finished);
+
+			assert.deepStrictEqual({
+				active: result.filter(isAgentSession).map(child => child.label),
+				finishedSessions: finishedSection?.sessions.map(session => session.label),
+			}, {
+				active: ['Session unknown'],
+				finishedSessions: ['Session finished'],
 			});
 		});
 

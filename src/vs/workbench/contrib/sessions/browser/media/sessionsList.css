@@ -1732,6 +1732,19 @@
 		}
 	}
 
+	/* The subagent codicon marks a tool-origin chat as a subagent of its session.
+	   It is hidden by default and shown only on `.subagent` rows. */
+	.session-chat-subagent-icon {
+		display: none;
+		flex-shrink: 0;
+		font-size: var(--vscode-codiconFontSize-compact);
+		color: var(--vscode-descriptionForeground);
+	}
+
+	&.subagent .session-chat-subagent-icon {
+		display: inline-flex;
+	}
+
 	&.unread .session-chat-title,
 	&.needs-input .session-chat-title {
 		color: var(--vscode-strongForeground);

@@ -1263,9 +1263,16 @@ class AdditionalChat extends Disposable {
 			);
 		});
 		const changesets = createChangesets(workspace);
-		const interactivity = derived(reader => effectiveChatInteractivity(
-			this._isArchived.read(reader) || sessionIsArchived.read(reader),
-			applyConnectionInteractivity(this._interactivity.read(reader), sessionIsReadOnly.read(reader), allowOfflineDrafts.read(reader))));
+		const isSubagent = summary.origin?.kind === ProtocolChatOriginKind.Tool;
+		const interactivity = derived(reader => {
+			// A subagent is steerable: promote a host-reported read-only subagent to full so the
+			// user can send it follow-up messages; hidden subagents stay hidden.
+			const reported = this._interactivity.read(reader);
+			const base = isSubagent && reported === ChatInteractivity.ReadOnly ? ChatInteractivity.Full : reported;
+			return effectiveChatInteractivity(
+				this._isArchived.read(reader) || sessionIsArchived.read(reader),
+				applyConnectionInteractivity(base, sessionIsReadOnly.read(reader), allowOfflineDrafts.read(reader)));
+		});
 		const capabilities = summary.origin?.kind === ProtocolChatOriginKind.Tool
 			? constObservable<IChatCapabilities>({ canRename: false, canArchive: false, canDelete: false })
 			: derived<IChatCapabilities>(reader => ({ ...DEFAULT_CHAT_CAPABILITIES, canArchive: canArchive.read(reader) }));
