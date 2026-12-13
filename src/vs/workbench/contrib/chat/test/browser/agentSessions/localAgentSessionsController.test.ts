@@ -24,6 +24,7 @@ import { ChatRequestRemovalReason, IChatChangedRequestEvent, IChatChangeEvent, I
 import { LocalChatSessionUri } from '../../../common/model/chatUri.js';
 import { MockChatService } from '../../common/chatService/mockChatService.js';
 import { MockChatSessionsService } from '../../common/mockChatSessionsService.js';
+import { ISubagentRegistryService, SubagentRegistryService } from '../../../common/tools/builtinTools/subagentRegistryService.js';
 
 function createTestTiming(options?: {
 	created?: number;
@@ -164,14 +165,17 @@ suite('LocalAgentsSessionsController', () => {
 	const disposables = new DisposableStore();
 	let mockChatService: MockChatService;
 	let mockChatSessionsService: MockChatSessionsService;
+	let subagentRegistryService: SubagentRegistryService;
 	let instantiationService: TestInstantiationService;
 
 	setup(() => {
 		mockChatService = new MockChatService();
 		mockChatSessionsService = new MockChatSessionsService();
+		subagentRegistryService = disposables.add(new SubagentRegistryService());
 		instantiationService = disposables.add(workbenchInstantiationService(undefined, disposables));
 		instantiationService.stub(IChatService, mockChatService);
 		instantiationService.stub(IChatSessionsService, mockChatSessionsService);
+		instantiationService.stub(ISubagentRegistryService, subagentRegistryService);
 	});
 
 	teardown(() => {
@@ -1325,6 +1329,71 @@ suite('LocalAgentsSessionsController', () => {
 				await timeout(0);
 
 				assert.deepStrictEqual(controller.items, []);
+			});
+		});
+	});
+
+	suite('Subagent nesting', () => {
+		test('nests a subagent-of-a-subagent under its parent subagent', async () => {
+			return runWithFakedTimers({}, async () => {
+				const parentResource = LocalChatSessionUri.forSession('parent');
+				const subagentResource = LocalChatSessionUri.forSession('subagent');
+				const grandchildResource = LocalChatSessionUri.forSession('grandchild');
+
+				// Register the subagent and its child (grandchild) before creating the
+				// controller so the onDidSpawnSubagent auto-refresh does not fire mid-test.
+				subagentRegistryService.register({
+					subAgentInvocationId: 'sub-1',
+					subAgentName: 'Subagent',
+					modeInstructions: undefined,
+					modeModelId: undefined,
+					resolvedModelName: undefined,
+					tools: {},
+					hooks: undefined,
+					sessionResource: subagentResource,
+					parentSessionResource: parentResource,
+					label: 'Subagent',
+				});
+				subagentRegistryService.register({
+					subAgentInvocationId: 'sub-2',
+					subAgentName: 'Grandchild',
+					modeInstructions: undefined,
+					modeModelId: undefined,
+					resolvedModelName: undefined,
+					tools: {},
+					hooks: undefined,
+					sessionResource: grandchildResource,
+					parentSessionResource: subagentResource,
+					label: 'Grandchild',
+				});
+
+				const controller = createController();
+
+				const parentModel = createMockChatModel({ sessionResource: parentResource, hasRequests: true });
+				const subagentModel = createMockChatModel({ sessionResource: subagentResource, hasRequests: true });
+				const grandchildModel = createMockChatModel({ sessionResource: grandchildResource, hasRequests: true });
+				mockChatService.addSession(parentModel);
+				mockChatService.addSession(subagentModel);
+				mockChatService.addSession(grandchildModel);
+				mockChatService.setLiveSessionItems([
+					await chatModelToChatDetail(parentModel),
+					await chatModelToChatDetail(subagentModel),
+					await chatModelToChatDetail(grandchildModel),
+				]);
+
+				await controller.refresh(CancellationToken.None);
+
+				const items = controller.items;
+				// Only the parent is top-level; the subagent and grandchild are nested.
+				assert.strictEqual(items.length, 1);
+				const parent = items[0];
+				assert.strictEqual(parent.resource.toString(), parentResource.toString());
+				assert.strictEqual(parent.children?.length, 1);
+				const subagent = parent.children![0];
+				assert.strictEqual(subagent.resource.toString(), subagentResource.toString());
+				assert.strictEqual(subagent.children?.length, 1);
+				const grandchild = subagent.children![0];
+				assert.strictEqual(grandchild.resource.toString(), grandchildResource.toString());
 			});
 		});
 	});

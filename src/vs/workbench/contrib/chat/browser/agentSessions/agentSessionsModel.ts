@@ -272,12 +272,21 @@ export const enum AgentSessionSection {
 
 	// Repository Grouping
 	Repository = 'repository',
+
+	// A group of finished subagents nested under a session
+	Finished = 'finished',
 }
 
 export interface IAgentSessionSection {
 	readonly section: AgentSessionSection;
 	readonly label: string;
 	readonly sessions: IAgentSession[];
+	/**
+	 * A unique identifier for this section. Used to disambiguate sections that
+	 * share a label (e.g. a "Finished" group under each session). When unset,
+	 * the section's label is used for identity.
+	 */
+	readonly id?: string;
 }
 
 export function isAgentSessionSection(obj: unknown): obj is IAgentSessionSection {

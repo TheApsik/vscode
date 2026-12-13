@@ -12,7 +12,7 @@ import { $, append, EventHelper, addDisposableListener, EventType, getWindow, hi
 import { StandardKeyboardEvent } from '../../../../../base/browser/keyboardEvent.js';
 import { KeyCode } from '../../../../../base/common/keyCodes.js';
 import { localize } from '../../../../../nls.js';
-import { AgentSessionRefreshReason, AgentSessionSection, getAgentSessionPullRequestContextValue, IAgentSession, IAgentSessionSection, IAgentSessionsModel, IMarshalledAgentSessionContext, isAgentSession, isAgentSessionChild, isAgentSessionSection, isAgentSessionShowLess, isAgentSessionShowMore } from './agentSessionsModel.js';
+import { AgentSessionRefreshReason, AgentSessionSection, getAgentSessionPullRequestContextValue, IAgentSession, IAgentSessionSection, IAgentSessionsModel, IMarshalledAgentSessionContext, isAgentSession, isAgentSessionChild, isAgentSessionSection, isAgentSessionShowLess, isAgentSessionShowMore, isSessionInProgressStatus } from './agentSessionsModel.js';
 import { AgentSessionChatRenderer, AgentSessionListItem, AgentSessionRenderer, AgentSessionsAccessibilityProvider, AgentSessionsCompressionDelegate, AgentSessionsDataSource, AgentSessionsDragAndDrop, AgentSessionsIdentityProvider, AgentSessionsKeyboardNavigationLabelProvider, AgentSessionsListDelegate, AgentSessionSectionRenderer, AgentSessionSectionLabels, AgentSessionShowLessRenderer, AgentSessionShowMoreRenderer, AgentSessionsSorter, getRepositoryName, IAgentSessionsFilter } from './agentSessionsViewer.js';
 import { AgentSessionsGrouping, AgentSessionsSorting } from './agentSessionsFilter.js';
 import { AgentSessionApprovalModel } from './agentSessionApprovalModel.js';
@@ -291,6 +291,11 @@ export class AgentSessionsControl extends Disposable implements IAgentSessionsCo
 	private createList(container: HTMLElement): void {
 		const collapseByDefault = (element: unknown) => {
 			if (isAgentSessionSection(element)) {
+				// A "Finished" group of subagents is always collapsed by default
+				if (element.section === AgentSessionSection.Finished) {
+					return true;
+				}
+
 				// Check for persisted user preference first
 				const saved = this.getSavedCollapseState(element.section);
 				if (saved !== undefined) {
@@ -338,7 +343,20 @@ export class AgentSessionsControl extends Disposable implements IAgentSessionsCo
 			if (!parent || !this.sessionsList?.hasNode(parent)) {
 				return false;
 			}
-			return session.visibleChildIndex === this.sessionsList.getNode(parent).visibleChildrenCount - 1;
+			// Finished subagents are children of the synthetic "Finished" section,
+			// not of the top-level session, so their visibleChildIndex is relative
+			// to that section. Compare against the section's visible children count
+			// (found by its unique id) so the elbow lands on the last finished one.
+			const isFinished = session.element.statusKnown === true && !isSessionInProgressStatus(session.element.status);
+			const parentNode = this.sessionsList.getNode(parent);
+			if (isFinished) {
+				const finishedSection = parentNode.children.find(child => isAgentSessionSection(child.element) && child.element.section === AgentSessionSection.Finished && child.element.id === parent.resource.toString());
+				if (!finishedSection) {
+					return false;
+				}
+				return session.visibleChildIndex === finishedSection.visibleChildrenCount - 1;
+			}
+			return session.visibleChildIndex === parentNode.visibleChildrenCount - 1;
 		});
 		const compact = this.options.compactShowMore;
 		const sessionDataSource = this.sessionsDataSource = this._register(new AgentSessionsDataSource(this.options.filter, sorter, this.options.repositoryGroupLimit, () => this.chatSessionsService.archivedSessionItems.get().available));
@@ -371,7 +389,17 @@ export class AgentSessionsControl extends Disposable implements IAgentSessionsCo
 				defaultFindMode: TreeFindMode.Filter,
 				keyboardNavigationLabelProvider: new AgentSessionsKeyboardNavigationLabelProvider(),
 				overrideStyles: this.options.overrideStyles,
-				twistieAdditionalCssClass: (element: unknown) => isAgentSession(element) && element.children?.length ? 'agent-session-chat-twistie' : 'force-no-twistie',
+				twistieAdditionalCssClass: (element: unknown) => {
+					if (isAgentSession(element) && element.children?.length) {
+						return 'agent-session-chat-twistie';
+					}
+					// A "Finished" group of subagents shows the default twistie so it is
+					// discoverable; other section headers hide it.
+					if (isAgentSessionSection(element) && element.section === AgentSessionSection.Finished) {
+						return undefined;
+					}
+					return 'force-no-twistie';
+				},
 				collapseByDefault: (element: unknown) => collapseByDefault(element),
 				expandOnlyOnTwistieClick: (element: unknown) => isAgentSession(element),
 				renderIndentGuides: RenderIndentGuides.None,
@@ -680,7 +708,7 @@ export class AgentSessionsControl extends Disposable implements IAgentSessionsCo
 				return;
 			}
 			const element = e.node.element?.element;
-			if (element && isAgentSessionSection(element)) {
+			if (element && isAgentSessionSection(element) && element.section !== AgentSessionSection.Finished) {
 				this.saveSectionCollapseState(element.section, e.node.collapsed);
 			} else if (element && isAgentSession(element) && !isAgentSessionChild(element) && element.children?.length) {
 				this.saveSessionCollapseState(element, e.node.collapsed);
@@ -906,11 +934,37 @@ export class AgentSessionsControl extends Disposable implements IAgentSessionsCo
 			this.hasPendingUpdate = false;
 			this.computeRecentRepositoryLabels();
 			await this.sessionsList?.updateChildren();
+			this.autoExpandSessionsWithChildren();
 			this.updateArchiveDemand();
 
 			this._onDidUpdate.fire();
 			return true;
 		});
+	}
+
+	/**
+	 * Expands sessions that have children but are collapsed, unless the user
+	 * explicitly collapsed them. This ensures that when a subagent is spawned
+	 * and attached as a child of its parent, the parent is automatically
+	 * expanded so the child is visible without the user having to click the
+	 * twistie.
+	 */
+	private autoExpandSessionsWithChildren(): void {
+		if (!this.sessionsList) {
+			return;
+		}
+		const model = this.agentSessionsService.model;
+		const root = this.sessionsList.getNode(model);
+		const stack: typeof root.children = [...root.children];
+		while (stack.length > 0) {
+			const node = stack.pop()!;
+			if (isAgentSession(node.element) && !isAgentSessionChild(node.element) && node.element.children?.length) {
+				if (node.collapsed && !this.collapsedSessionResources.has(node.element.resource.toString())) {
+					this.sessionsList.expand(node.element);
+				}
+			}
+			stack.push(...node.children);
+		}
 	}
 
 	private updatePauseOwner: object | undefined;

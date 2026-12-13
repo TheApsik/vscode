@@ -235,6 +235,15 @@ export class MarkAllAgentSessionsReadAction extends Action2 {
 
 const ConfirmArchiveStorageKey = 'chat.sessions.confirmArchive';
 
+/**
+ * Sections that are not archived and not a "Finished" group of subagents.
+ * The Finished group is a synthetic, non-archivable grouping.
+ */
+const notArchivedOrFinishedSection = ContextKeyExpr.and(
+	ChatContextKeys.agentSessionSection.notEqualsTo(AgentSessionSection.Archived),
+	ChatContextKeys.agentSessionSection.notEqualsTo(AgentSessionSection.Finished),
+);
+
 abstract class BaseArchiveAgentSessionSectionAction extends Action2 {
 
 	constructor(private readonly wording: ChatSessionArchiveActionWording) {
@@ -247,12 +256,12 @@ abstract class BaseArchiveAgentSessionSectionAction extends Action2 {
 				id: MenuId.AgentSessionSectionToolbar,
 				group: 'navigation',
 				order: 1,
-				when: ChatContextKeys.agentSessionSection.notEqualsTo(AgentSessionSection.Archived),
+				when: notArchivedOrFinishedSection,
 			}, {
 				id: MenuId.AgentSessionSectionContext,
 				group: '1_edit',
 				order: 2,
-				when: ChatContextKeys.agentSessionSection.notEqualsTo(AgentSessionSection.Archived),
+				when: notArchivedOrFinishedSection,
 			}]
 		});
 	}
