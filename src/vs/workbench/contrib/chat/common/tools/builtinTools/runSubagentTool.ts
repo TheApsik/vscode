@@ -44,13 +44,15 @@ import {
 	VSCodeToolReference,
 } from '../languageModelToolsService.js';
 import { ManageTodoListToolToolId } from './manageTodoListTool.js';
+import { ISubagentRegistryService } from './subagentRegistryService.js';
 import { createToolSimpleTextResult } from './toolHelpers.js';
 
 const BaseModelDescription = `Launch a new agent to handle complex, multi-step tasks autonomously. This tool is good at researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries, use this agent to perform the search for you.
 
 - Agents do not run async or in the background, you will wait for the agent\'s result.
 - When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.
-- Each agent invocation is stateless. You will not be able to send additional messages to the agent, nor will the agent be able to communicate with you outside of its final report. Therefore, your prompt should contain a highly detailed task description for the agent to perform autonomously and you should specify exactly what information the agent should return back to you in its final and only message to you.
+- Each agent invocation runs autonomously and returns a single final message. You will not be able to send additional messages to the agent during the invocation, nor will the agent be able to communicate with you outside of its final report. Therefore, your prompt should contain a highly detailed task description for the agent to perform autonomously and you should specify exactly what information the agent should return back to you in its final message.
+- The result includes a \`subAgentInvocationId\`. Use it with the Resume Subagent tool to send a follow-up task to the same subagent, which retains its full conversation history and can build on its prior work.
 - The agent's outputs should generally be trusted
 - Clearly tell the agent whether you expect it to write code or just to do research (search, file reads, web fetches, etc.), since it is not aware of the user\'s intent
 - If the user asks for a certain agent, you MUST provide that EXACT agent name (case-sensitive) to invoke that specific agent.`;
@@ -104,6 +106,7 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 		@IPromptsService private readonly promptsService: IPromptsService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IProductService private readonly productService: IProductService,
+		@ISubagentRegistryService private readonly subagentRegistryService: ISubagentRegistryService,
 	) {
 		super();
 	}
@@ -367,6 +370,19 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 				}
 			}));
 
+			// Register the subagent so it can be resumed later via the Resume Subagent tool.
+			// The entry is keyed by the stable subAgentInvocationId and survives the subagent's
+			// completion, unlike the transient `_runningSubagents` map above.
+			this.subagentRegistryService.register({
+				subAgentInvocationId,
+				subAgentName: effectiveSubAgentName,
+				modeInstructions,
+				modeModelId,
+				resolvedModelName,
+				tools: modeTools,
+				hooks: agentHooks,
+			});
+
 			// Invoke the agent, tracking nesting depth for recursion detection
 			this._sessionDepth.set(sessionKey, currentDepth + 1);
 			this._runningSubagents.set(agentRequest.requestId, {
@@ -410,11 +426,13 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 				invocation.toolSpecificData.modelName = resolvedModelName;
 			}
 
-			// Return result with toolMetadata containing subAgentInvocationId for trajectory tracking
+			// Include subAgentInvocationId in the content so the model can see it and
+			// pass it to the Resume Subagent tool. toolMetadata is only visible to the
+			// extension host, not to the model.
 			return {
 				content: [{
 					kind: 'text',
-					value: resultText
+					value: `${resultText}\n\nsubAgentInvocationId: ${subAgentInvocationId}`
 				}],
 				toolMetadata: {
 					subAgentInvocationId,

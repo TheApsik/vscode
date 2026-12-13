@@ -460,7 +460,7 @@ export const TIP_CATALOG: readonly ITipDefinition[] = [
 			);
 		},
 		when: ChatContextKeys.chatModeKind.isEqualTo(ChatModeKind.Agent),
-		excludeWhenToolsInvoked: ['runSubagent'],
+		excludeWhenToolsInvoked: ['runSubagent', 'resumeSubagent'],
 	},
 	{
 		id: 'tip.thinkingPhrases',

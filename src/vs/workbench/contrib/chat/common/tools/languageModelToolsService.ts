@@ -803,6 +803,7 @@ export namespace SpecedToolAliases {
 
 export namespace VSCodeToolReference {
 	export const runSubagent = 'runSubagent';
+	export const resumeSubagent = 'resumeSubagent';
 	export const vscode = 'vscode';
 
 }

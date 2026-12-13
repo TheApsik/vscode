@@ -13,6 +13,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../ba
 import { NullLogService } from '../../../../../../../platform/log/common/log.js';
 import { TestConfigurationService } from '../../../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { RUN_SUBAGENT_MAX_NESTING_DEPTH, RunSubagentTool } from '../../../../common/tools/builtinTools/runSubagentTool.js';
+import { SubagentRegistryService } from '../../../../common/tools/builtinTools/subagentRegistryService.js';
 import { MockLanguageModelToolsService } from '../mockLanguageModelToolsService.js';
 import { IChatAgentHistoryEntry, IChatAgentRequest, IChatAgentResult, IChatAgentService, UserSelectedTools } from '../../../../common/participants/chatAgents.js';
 import { IChatProgress, IChatService } from '../../../../common/chatService/chatService.js';
@@ -143,6 +144,7 @@ suite('RunSubagentTool', () => {
 				return { collect: async () => { } };
 			},
 		};
+		const registryService = testDisposables.add(new SubagentRegistryService());
 		const tool = testDisposables.add(new RunSubagentTool(
 			mockChatAgentService as IChatAgentService,
 			mockChatService as IChatService,
@@ -153,9 +155,10 @@ suite('RunSubagentTool', () => {
 			promptsService,
 			mockInstantiationService as IInstantiationService,
 			{} as IProductService,
+			registryService,
 		));
 
-		return { tool, mockChatAgentService };
+		return { tool, mockChatAgentService, registryService };
 	}
 
 	function createInvocation(sessionUri: URI, userSelectedTools?: UserSelectedTools, modelId?: string): IToolInvocation {
@@ -210,6 +213,24 @@ suite('RunSubagentTool', () => {
 		})));
 	});
 
+	test('registers the subagent in the registry so it can be resumed', async () => {
+		const { tool, mockChatAgentService, registryService } = createInvokableTool({ allowInvocationsFromSubagents: false, capturedRequests: [] });
+		mockChatAgentService.invokeAgent = async (_id, _request, progress) => {
+			progress([{ kind: 'markdownContent', content: new MarkdownString('Done.') }]);
+			return {};
+		};
+		const invocation = { ...createInvocation(URI.parse('test://session')), chatStreamToolCallId: 'stream-call-abc' };
+		const result = await tool.invoke(invocation, countTokens, noProgress, CancellationToken.None);
+
+		const entry = registryService.get('stream-call-abc');
+		assert.ok(entry, 'subagent should be registered under its invocation ID');
+		assert.strictEqual(entry.subAgentInvocationId, 'stream-call-abc');
+		assert.strictEqual(entry.subAgentName, undefined);
+		// The subAgentInvocationId must be visible to the model in the result content
+		assert.ok(result.content.some(p => p.kind === 'text' && p.value.includes('subAgentInvocationId: stream-call-abc')),
+			'subAgentInvocationId should be included in the result content so the model can resume the subagent');
+	});
+
 	suite('resultText trimming', () => {
 		test('trims leading empty codeblocks (```\\n```) from result', () => {
 			// This tests the regex: /^\n*```\n+```\n*/g
@@ -259,6 +280,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				{} as IInstantiationService,
 				{} as IProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 
 			const result = await tool.prepareToolInvocation(
@@ -303,6 +325,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				{} as IInstantiationService,
 				{} as IProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 			return tool;
 		}
@@ -346,6 +369,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				{} as IInstantiationService,
 				{} as IProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 
 			const toolData = tool.getToolData();
@@ -449,6 +473,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				{} as IInstantiationService,
 				builtinProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 
 			return tool;
@@ -886,6 +911,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				{} as IInstantiationService,
 				{} as IProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 
 			return tool;
@@ -1126,6 +1152,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				mockInstantiationService as IInstantiationService,
 				{} as IProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 		}
 
@@ -1159,7 +1186,11 @@ suite('RunSubagentTool', () => {
 		const completed = 'Agent completed with no output';
 
 		function getResultText(result: IToolResult): string | undefined {
-			return result.content[0].kind === 'text' ? result.content[0].value : undefined;
+			if (result.content[0].kind !== 'text') {
+				return undefined;
+			}
+			// Strip the subAgentInvocationId line that is appended for the model to resume the subagent.
+			return result.content[0].value.replace(/\n+subAgentInvocationId: .+$/, '');
 		}
 
 		interface INestedCallOutcome {
@@ -1706,6 +1737,7 @@ suite('RunSubagentTool', () => {
 				promptsService,
 				mockInstantiationService as IInstantiationService,
 				{} as IProductService,
+				testDisposables.add(new SubagentRegistryService()),
 			));
 			return { tool, parentCredits };
 		}

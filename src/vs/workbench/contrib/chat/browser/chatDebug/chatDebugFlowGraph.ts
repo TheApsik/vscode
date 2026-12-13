@@ -99,7 +99,7 @@ function truncateLabel(text: string, maxLength: number): string {
 export function buildFlowGraph(events: readonly IChatDebugEvent[]): FlowNode[] {
 	// Before filtering, extract description metadata from subagent events
 	// that will be filtered out, so we can enrich the surviving sibling events.
-	const subagentToolNames = ['runSubagent', 'search_subagent'];
+	const subagentToolNames = ['runSubagent', 'resumeSubagent', 'search_subagent'];
 
 	/**
 	 * Check whether a name matches a known subagent tool name.

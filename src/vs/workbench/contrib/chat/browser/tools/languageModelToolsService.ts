@@ -1677,6 +1677,7 @@ export class LanguageModelToolsService extends Disposable implements ILanguageMo
 				break;
 			case SpecedToolAliases.agent: // 'agent'
 				yield VSCodeToolReference.runSubagent; // prefer the tool set over th old tool name
+				yield VSCodeToolReference.resumeSubagent;
 				yield 'custom-agent'; // legacy alias
 				break;
 		}
