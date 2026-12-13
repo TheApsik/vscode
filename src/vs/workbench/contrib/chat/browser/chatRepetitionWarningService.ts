@@ -9,7 +9,9 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { StorageScope, StorageTarget, IStorageService } from '../../../../platform/storage/common/storage.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
@@ -81,6 +83,19 @@ export interface IChatRepetitionWarningService {
 	 * the "Try to recovery" action.
 	 */
 	isRecoveryMessage(sessionResource: URI, message: string): boolean;
+	/**
+	 * Marks a session as having been auto-recovered, so the warning notification
+	 * is not re-shown (and another recovery is not triggered) while the same
+	 * detection is still active. The mark is cleared when the session's
+	 * detection is removed (e.g. the response completes or a new request
+	 * starts), so a subsequent loop can be auto-recovered again.
+	 */
+	markAutoRecovered(sessionResource: URI): void;
+	/**
+	 * Returns `true` when the given session has been auto-recovered and its
+	 * detection has not yet cleared.
+	 */
+	isAutoRecovered(sessionResource: URI): boolean;
 }
 
 class ChatRepetitionWarningService extends Disposable implements IChatRepetitionWarningService {
@@ -92,6 +107,45 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 	private _maxDetected: IChatRepetitionWarningState | undefined;
 	/** Messages sent by the "Try to recovery" action, keyed by session resource string. */
 	private readonly _recoveryMessages = new Map<string, Set<string>>();
+	/** Sessions that have been auto-recovered, keyed by session resource string. */
+	private readonly _autoRecovered = new Set<string>();
+	/** Whether the persisted recovery messages have been hydrated from storage. */
+	private _recoveryMessagesLoaded = false;
+
+	constructor(
+		@IStorageService private readonly _storageService: IStorageService,
+	) {
+		super();
+	}
+
+	/** Storage key holding the persisted recovery messages, keyed by session resource string. */
+	private static readonly RECOVERY_MESSAGES_STORAGE_KEY = 'chat.repetitionWarning.recoveryMessages';
+
+	private _hydrateRecoveryMessages(): void {
+		if (this._recoveryMessagesLoaded) {
+			return;
+		}
+		this._recoveryMessagesLoaded = true;
+		try {
+			const raw = this._storageService.get(ChatRepetitionWarningService.RECOVERY_MESSAGES_STORAGE_KEY, StorageScope.PROFILE);
+			if (raw) {
+				const parsed = JSON.parse(raw) as Record<string, string[]>;
+				for (const [key, messages] of Object.entries(parsed)) {
+					this._recoveryMessages.set(key, new Set(messages));
+				}
+			}
+		} catch {
+			// Corrupt storage should not prevent the service from working.
+		}
+	}
+
+	private _persistRecoveryMessages(): void {
+		const obj: Record<string, string[]> = {};
+		for (const [key, messages] of this._recoveryMessages) {
+			obj[key] = [...messages];
+		}
+		this._storageService.store(ChatRepetitionWarningService.RECOVERY_MESSAGES_STORAGE_KEY, JSON.stringify(obj), StorageScope.PROFILE, StorageTarget.USER);
+	}
 
 	setLength(key: object, length: number | undefined, sessionResource: URI, parentSessionResource?: URI): void {
 		if (length === undefined) {
@@ -103,8 +157,15 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 	}
 
 	remove(key: object): void {
+		const state = this._lengths.get(key);
 		if (!this._lengths.delete(key)) {
 			return;
+		}
+		// A cleared detection means the loop is over (response completed, a new
+		// request started, or the monitor was disposed), so a session that was
+		// auto-recovered can be auto-recovered again if it loops later.
+		if (state && this._autoRecovered.has(state.sessionResource.toString())) {
+			this._autoRecovered.delete(state.sessionResource.toString());
 		}
 		this._recomputeMax();
 	}
@@ -126,6 +187,7 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 	}
 
 	markRecoveryMessage(sessionResource: URI, message: string): void {
+		this._hydrateRecoveryMessages();
 		const key = sessionResource.toString();
 		let messages = this._recoveryMessages.get(key);
 		if (!messages) {
@@ -133,10 +195,20 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 			this._recoveryMessages.set(key, messages);
 		}
 		messages.add(message);
+		this._persistRecoveryMessages();
 	}
 
 	isRecoveryMessage(sessionResource: URI, message: string): boolean {
+		this._hydrateRecoveryMessages();
 		return this._recoveryMessages.get(sessionResource.toString())?.has(message) ?? false;
+	}
+
+	markAutoRecovered(sessionResource: URI): void {
+		this._autoRecovered.add(sessionResource.toString());
+	}
+
+	isAutoRecovered(sessionResource: URI): boolean {
+		return this._autoRecovered.has(sessionResource.toString());
 	}
 
 	private _recomputeMax(): void {
@@ -177,12 +249,13 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 		@IChatInputNotificationService private readonly _chatInputNotificationService: IChatInputNotificationService,
 		@IChatRepetitionWarningService private readonly _repetitionWarningService: IChatRepetitionWarningService,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
+		@ICommandService private readonly _commandService: ICommandService,
 		@ILogService private readonly _logService: ILogService,
 	) {
 		super();
 		this._register(this._repetitionWarningService.onDidChange(() => this._update()));
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration(ChatConfiguration.RepetitionMonitorWarningThreshold)) {
+			if (e.affectsConfiguration(ChatConfiguration.RepetitionMonitorWarningThreshold) || e.affectsConfiguration(ChatConfiguration.RepetitionMonitorAutoRecovery)) {
 				this._update();
 			}
 		}));
@@ -202,6 +275,19 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 		const threshold = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold) ?? 300;
 		const maxDetected = this._repetitionWarningService.maxDetected;
 		if (maxDetected !== undefined && maxDetected.length >= threshold) {
+			// When auto-recovery is enabled, break the loop automatically: stop the
+			// request and send a short nudge, the same as the "Try to recovery"
+			// action. The session is marked so the same detection does not trigger
+			// another recovery while it is still active; the mark clears when the
+			// detection clears (response completed or a new request started).
+			if (this._configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorAutoRecovery)
+				&& !this._repetitionWarningService.isAutoRecovered(maxDetected.sessionResource)) {
+				this._repetitionWarningService.markAutoRecovered(maxDetected.sessionResource);
+				const target = maxDetected.parentSessionResource ?? maxDetected.sessionResource;
+				this._logService.info('ChatRepetitionWarningNotification: auto-recovering session', maxDetected.sessionResource.toString(), `(length=${maxDetected.length}, threshold=${threshold})`);
+				void this._commandService.executeCommand(ChatRepetitionWarningRecoverAction.ID, target);
+				return;
+			}
 			const last = this._lastNotified;
 			if (last
 				&& last.sessionResource.toString() === maxDetected.sessionResource.toString()

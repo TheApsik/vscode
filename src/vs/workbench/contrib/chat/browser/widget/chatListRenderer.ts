@@ -2152,7 +2152,8 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 
 		// Clear pending-related classes and drag handle from previous renders
 		// Do this before element-type checks to ensure dividers also get cleaned up
-		templateData.rowContainer.classList.remove('pending-item', 'pending-divider', 'pending-request', 'suggested-request', 'scheduled-request', 'scheduled-request-editing', 'chat-pending-dragging', 'terminal-command-request', 'chat-system-notification-response', persistentFooterClassName, 'has-repetition-indicator', 'has-recovery-indicator')
+		templateData.rowContainer.classList.remove('pending-item', 'pending-divider', 'pending-request', 'suggested-request', 'scheduled-request', 'scheduled-request-editing', 'chat-pending-dragging', 'terminal-command-request', 'chat-system-notification-response', persistentFooterClassName, 'has-repetition-indicator');
+		templateData.value.classList.remove('has-recovery-indicator');
 		templateData.dragHandle?.remove();
 		templateData.dragHandle = undefined;
 		delete templateData.rowContainer.dataset.pendingRequestId;
@@ -3321,7 +3322,8 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		templateData.rowContainer.classList.toggle('system-initiated-request', !!element.isSystemInitiated);
 		templateData.rowContainer.classList.toggle('terminal-command-request', !element.isSystemInitiated && element.isTerminalCommand);
 		// Mark recovery messages with a yellow border so the user can see the model was nudged to continue.
-		templateData.rowContainer.classList.toggle('has-recovery-indicator', this.repetitionWarningService.isRecoveryMessage(element.sessionResource, element.message.text));
+		// Applied to the value element so the border wraps only the response content, not the whole row.
+		templateData.value.classList.toggle('has-recovery-indicator', this.repetitionWarningService.isRecoveryMessage(element.sessionResource, element.message.text));
 
 		// System-initiated requests render as compact progress-style messages
 		if (element.isSystemInitiated) {

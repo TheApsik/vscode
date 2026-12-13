@@ -287,9 +287,9 @@
 	border-radius: 6px;
 }
 
-.interactive-item-container.has-recovery-indicator {
-	border: 2px solid var(--vscode-editorWarning-foreground);
-	border-radius: 6px;
+.interactive-item-container .value.has-recovery-indicator > .rendered-markdown {
+	outline: 2px solid var(--vscode-editorWarning-foreground);
+	border-radius: var(--vscode-cornerRadius-medium);
 }
 
 .interactive-item-container .header .avatar-container {
