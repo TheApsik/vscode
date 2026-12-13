@@ -270,6 +270,9 @@ export interface OptionalChatRequestParams {
 	/** Non-negative temperature sampling parameter (default 1). */
 	top_p?: number;
 
+	/** Penalty applied to already-present tokens to reduce repetition. */
+	repetition_penalty?: number;
+
 	/** How many parallel completions the model should generate (default 1). */
 	n?: number;
 
@@ -297,6 +300,12 @@ export interface OptionalChatRequestParams {
 	// TODO@ulugbekna: not sure params below are supported by Copilot proxy
 	presence_penalty?: number;
 	frequency_penalty?: number;
+
+	/** Top-k sampling parameter (not part of the OpenAI API; supported by OpenAI-compatible servers). */
+	top_k?: number;
+
+	/** Minimum p sampling parameter (not part of the OpenAI API; supported by OpenAI-compatible servers). */
+	min_p?: number;
 
 	secretKey?: string;
 

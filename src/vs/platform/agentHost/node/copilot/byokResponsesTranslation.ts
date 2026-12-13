@@ -85,6 +85,7 @@ export interface IResponsesRequest {
 	};
 	readonly temperature?: number;
 	readonly top_p?: number;
+	readonly repetition_penalty?: number;
 	readonly max_output_tokens?: number;
 	readonly [key: string]: unknown;
 }
@@ -346,6 +347,9 @@ export function responsesRequestToBridge(vendor: string, body: IResponsesRequest
 	}
 	if (typeof body.top_p === 'number') {
 		modelOptions.top_p = body.top_p;
+	}
+	if (typeof body.repetition_penalty === 'number') {
+		modelOptions.repetition_penalty = body.repetition_penalty;
 	}
 	if (typeof body.max_output_tokens === 'number') {
 		modelOptions.max_tokens = body.max_output_tokens;

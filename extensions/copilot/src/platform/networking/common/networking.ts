@@ -70,6 +70,10 @@ export interface IEndpointBody {
 	max_completion_tokens?: number;
 	temperature?: number;
 	top_p?: number;
+	repetition_penalty?: number;
+	top_k?: number;
+	min_p?: number;
+	presence_penalty?: number;
 	stream?: boolean;
 	context_management?: ContextManagement | OpenAIContextManagement[];
 	prediction?: Prediction;

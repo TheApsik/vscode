@@ -1048,6 +1048,9 @@ class LanguageModelOptions {
 		max_tokens: isNumber,
 		frequency_penalty: isNumber,
 		presence_penalty: isNumber,
+		repetition_penalty: isNumber,
+		top_k: isNumber,
+		min_p: isNumber,
 	};
 
 	static Default = new LanguageModelOptions({ ...this._defaultDesc });
