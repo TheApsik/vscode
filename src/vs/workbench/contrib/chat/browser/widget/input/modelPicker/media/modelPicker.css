@@ -96,6 +96,45 @@
 	flex-shrink: 0;
 }
 
+/* The auto-recovery toggle sits at the end of the picker section, after the
+ * configuration readout. It is a plain icon button, so it carries the same
+ * chrome as the split's other buttons. */
+.chat-input-picker-item .action-label.model-picker-split .model-picker-auto-recovery {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	height: var(--chat-input-control-height, 22px);
+	flex: 0 0 auto;
+	padding: 0 var(--vscode-spacing-size40);
+	margin-left: var(--vscode-spacing-size20);
+	border-radius: var(--vscode-cornerRadius-small);
+	cursor: pointer;
+	text-decoration: none;
+	color: var(--vscode-descriptionForeground);
+	white-space: nowrap;
+}
+
+.chat-input-picker-item .action-label.model-picker-split .model-picker-auto-recovery::before {
+	position: absolute;
+	left: calc(-1 * var(--vscode-spacing-size20) / 2);
+	top: 50%;
+	width: var(--vscode-strokeThickness);
+	height: var(--vscode-spacing-size120);
+	background-color: var(--vscode-widget-border, var(--vscode-editorWidget-border, transparent));
+	content: "";
+	transform: translate(-50%, -50%);
+	z-index: 1;
+	pointer-events: none;
+}
+
+.chat-input-picker-item .action-label.model-picker-split .model-picker-auto-recovery.active {
+	color: var(--vscode-foreground);
+}
+
+.chat-input-picker-item .action-label.model-picker-split .model-picker-auto-recovery.active::before {
+	background-color: var(--vscode-focusBorder);
+}
+
 .chat-input-picker-item .action-label.model-picker-split .model-picker-section .codicon {
 	font-size: var(--vscode-codiconFontSize-compact);
 }

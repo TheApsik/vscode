@@ -25,7 +25,7 @@ import { IAgentConnection } from '../../../../../../../platform/agentHost/common
 import { LocalModelEnabledSettingId } from '../../../../../../../platform/agentHost/common/localModel.js';
 import { ModelRouterEnabledSettingId } from '../../../../../../../platform/agentHost/common/modelRouterConfig.js';
 import { ICommandService } from '../../../../../../../platform/commands/common/commands.js';
-import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
+import { ConfigurationTarget, IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
 import { IOpenerService } from '../../../../../../../platform/opener/common/opener.js';
 import { getManagedSupportUrl, IManagedSettingsService } from '../../../../../../../platform/policy/common/copilotManagedSettings.js';
 import { IProductService } from '../../../../../../../platform/product/common/productService.js';
@@ -151,6 +151,7 @@ export class ModelPickerWidget extends Disposable {
 	private _badgeIcon: HTMLElement | undefined;
 	private _nameButton: HTMLElement | undefined;
 	private _configButton: HTMLElement | undefined;
+	private _autoRecoveryButton: HTMLElement | undefined;
 	private _minimumWidth = MODEL_PICKER_MINIMUM_NAME_WIDTH;
 	private readonly _tabbedPicker = this._register(new MutableDisposable<TabbedModelPicker>());
 	private readonly _tabbedPickerHideListener = this._register(new MutableDisposable());
@@ -291,7 +292,7 @@ export class ModelPickerWidget extends Disposable {
 		this._register(this._entitlementService.onDidChangeSentiment(() => this._renderLabel()));
 		this._register(this._entitlementService.onDidChangeAnonymous(() => this._renderLabel()));
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration(ChatConfiguration.DefaultModel)) {
+			if (e.affectsConfiguration(ChatConfiguration.DefaultModel) || e.affectsConfiguration(ChatConfiguration.RepetitionMonitorAutoRecovery)) {
 				this._renderLabel();
 			}
 		}));
@@ -535,6 +536,19 @@ export class ModelPickerWidget extends Disposable {
 		this._badgeIcon = dom.$('span.model-picker-badge');
 		this._updateBadge();
 
+		// Auto-recovery toggle button, shown at the end of the picker section.
+		this._autoRecoveryButton = dom.$('a.model-picker-section.model-picker-auto-recovery');
+		this._autoRecoveryButton.role = 'button';
+		this._autoRecoveryButton.tabIndex = 0;
+		this._autoRecoveryButton.style.display = 'none';
+		this._domNode.appendChild(this._autoRecoveryButton);
+		this._registerButtonAction(this._autoRecoveryButton, () => this._toggleAutoRecovery());
+		this._register(getBaseLayerHoverDelegate().setupManagedHover(
+			getDefaultHoverDelegate('mouse'),
+			this._autoRecoveryButton,
+			() => this._autoRecoveryButton?.ariaLabel ?? localize('chat.modelPicker.autoRecoveryTooltip', "Auto Recovery")
+		));
+
 		this._renderLabel();
 
 		this._registerButtonAction(this._nameButton, fromKeyboard => this.show(undefined, false, false, { entryPoint: 'modelName', inputMethod: fromKeyboard ? 'keyboard' : 'mouse' }));
@@ -546,6 +560,25 @@ export class ModelPickerWidget extends Disposable {
 			this._configButton,
 			() => this._configButton?.ariaLabel ?? localize('chat.modelPicker.configTooltip', "Configure Model")
 		));
+	}
+
+	private _toggleAutoRecovery(): void {
+		const current = this._configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorAutoRecovery) ?? false;
+		this._configurationService.updateValue(ChatConfiguration.RepetitionMonitorAutoRecovery, !current, ConfigurationTarget.USER);
+	}
+
+	private _updateAutoRecoveryButton(): void {
+		if (!this._autoRecoveryButton) {
+			return;
+		}
+		const enabled = this._configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorAutoRecovery) ?? false;
+		this._autoRecoveryButton.style.display = '';
+		dom.reset(this._autoRecoveryButton, renderIcon(enabled ? Codicon.checkAll : Codicon.shield));
+		this._autoRecoveryButton.classList.toggle('active', enabled);
+		this._autoRecoveryButton.ariaLabel = enabled
+			? localize('chat.modelPicker.autoRecoveryOn', "Auto Recovery: On")
+			: localize('chat.modelPicker.autoRecoveryOff', "Auto Recovery: Off");
+		this._autoRecoveryButton.setAttribute('aria-pressed', String(enabled));
 	}
 
 	/**
@@ -1049,6 +1082,8 @@ export class ModelPickerWidget extends Disposable {
 		this._domNode.classList.toggle('compact', compact && !showModelLabel);
 		this._domNode.classList.toggle('icon-only', !showModelLabel && !configVisible);
 		this._domNode.classList.toggle('comparison-busy', comparisonBusy);
+
+		this._updateAutoRecoveryButton();
 
 		// Aria — name the control "Models" to match the visible label; the comma
 		// separates the control name from its current value / state.

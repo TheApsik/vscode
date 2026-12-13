@@ -709,6 +709,12 @@ configurationRegistry.registerConfiguration({
 			default: 300,
 			tags: ['experimental'],
 		},
+		[ChatConfiguration.RepetitionMonitorAutoRecovery]: {
+			type: 'boolean',
+			description: nls.localize('chat.experimental.repetitionMonitor.autoRecovery', "When a streaming response is detected to be repeating itself, automatically stop the request and send a short nudge to break the loop, instead of only showing a warning with Stop / Try-to-recovery actions."),
+			default: false,
+			tags: ['experimental'],
+		},
 		[ChatConfiguration.CollapseCompletedResponses]: {
 			type: 'boolean',
 			description: nls.localize('chat.agent.collapseCompletedResponses', "Controls whether completed chat responses collapse intermediate work while keeping the final response visible."),
