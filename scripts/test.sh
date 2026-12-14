@@ -34,6 +34,19 @@ if [[ -z "${VSCODE_SKIP_PRELAUNCH}" ]]; then
 	fi
 fi
 
+# On Linux, Electron requires chrome-sandbox to be owned by root with mode 4755.
+# The Electron download above extracts it owned by the current user, which makes
+# Electron abort with "The SUID sandbox helper binary was found, but is not
+# configured correctly." Re-apply the correct ownership if it is off.
+if [[ "$OSTYPE" != "darwin"* && -f .build/electron/chrome-sandbox ]]; then
+	SANDBOX_OWNER=$(stat -c '%U' .build/electron/chrome-sandbox 2>/dev/null || true)
+	SANDBOX_MODE=$(stat -c '%a' .build/electron/chrome-sandbox 2>/dev/null || true)
+	if [[ "$SANDBOX_OWNER" != "root" || "$SANDBOX_MODE" != "4755" ]]; then
+		sudo -n chown root:root .build/electron/chrome-sandbox 2>/dev/null || true
+		sudo -n chmod 4755 .build/electron/chrome-sandbox 2>/dev/null || true
+	fi
+fi
+
 # Unit Tests
 if [[ "$OSTYPE" == "darwin"* ]]; then
 	cd $ROOT ; ulimit -n 4096 ; \

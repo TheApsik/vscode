@@ -896,6 +896,9 @@ export class AgentSessionChatRenderer implements ICompressibleTreeRenderer<IAgen
 		template.element.classList.toggle('archived', session.element.isArchived());
 		template.element.classList.toggle('last-chat', this.isLastVisibleChat(session));
 		template.element.classList.toggle('needs-input', session.element.statusKnown !== false && session.element.status === AgentSessionStatus.NeedsInput);
+		// Subagents that are finished (same criteria as the Finished section
+		// partitioning in getSessionChildren) are rendered dimmed.
+		template.element.classList.toggle('finished', session.element.statusKnown === true && !isSessionInProgressStatus(session.element.status));
 		template.statusIcon.setStatus(session.element);
 
 		const label = renderAsPlaintext(new MarkdownString(session.element.label));
@@ -1002,6 +1005,10 @@ export class AgentSessionSectionRenderer implements ICompressibleTreeRenderer<IA
 
 	renderElement(element: ITreeNode<IAgentSessionSection, FuzzyScore>, index: number, template: IAgentSessionSectionTemplate, details?: ITreeElementRenderDetails): void {
 
+		// A "Finished" group of subagents is styled differently from top-level
+		// sections: indented, non-bold, smaller, with a visible twistie.
+		template.container.closest('.monaco-list-row')?.classList.toggle('agent-session-section-finished', element.element.section === AgentSessionSection.Finished);
+
 		// Label
 		template.label.textContent = element.element.label;
 
@@ -1022,7 +1029,7 @@ export class AgentSessionSectionRenderer implements ICompressibleTreeRenderer<IA
 	}
 
 	disposeElement(element: ITreeNode<IAgentSessionSection, FuzzyScore>, index: number, template: IAgentSessionSectionTemplate, details?: ITreeElementRenderDetails): void {
-		// noop
+		template.container.closest('.monaco-list-row')?.classList.remove('agent-session-section-finished');
 	}
 
 	disposeTemplate(templateData: IAgentSessionSectionTemplate): void {
@@ -1438,8 +1445,41 @@ export class AgentSessionsDataSource extends Disposable implements IAsyncDataSou
 		return [];
 	}
 
-	private getSessionChildren(session: IAgentSession): readonly IAgentSession[] {
-		return session.children?.filter(child => !child.isArchived() || !this.filter?.getExcludes().archived || session.isArchived()) ?? [];
+	private getSessionChildren(session: IAgentSession): AgentSessionListItem[] {
+		const children = session.children?.filter(child => !child.isArchived() || !this.filter?.getExcludes().archived || session.isArchived()) ?? [];
+
+		// Partition into still-active and finished subagents. Finished ones are
+		// collapsed into a "Finished" group so the active ones stay visible. A
+		// child only counts as finished when its status is known and it is not
+		// still in progress (in-progress or needs-input stay visible).
+		const active: IAgentSession[] = [];
+		const finished: IAgentSession[] = [];
+		for (const child of children) {
+			if (child.statusKnown === true && !isSessionInProgressStatus(child.status)) {
+				finished.push(child);
+			} else {
+				active.push(child);
+			}
+		}
+
+		// Keep the ordering stable: newest subagent on top, oldest (closest to
+		// the parent) at the bottom.
+		const byNewestFirst = (a: IAgentSession, b: IAgentSession) => b.timing.created - a.timing.created;
+		active.sort(byNewestFirst);
+		finished.sort(byNewestFirst);
+
+		if (finished.length === 0) {
+			return active;
+		}
+
+		const finishedSection: IAgentSessionSection = {
+			section: AgentSessionSection.Finished,
+			label: AgentSessionSectionLabels[AgentSessionSection.Finished],
+			id: session.resource.toString(),
+			sessions: finished,
+		};
+
+		return [...active, finishedSection];
 	}
 
 	private groupSessionsIntoSections(sessions: IAgentSession[]): AgentSessionListItem[] {
@@ -1742,6 +1782,7 @@ export const AgentSessionSectionLabels = {
 	[AgentSessionSection.Archived]: localize('agentSessions.archivedSection', "Archived"),
 	[AgentSessionSection.More]: localize('agentSessions.moreSection', "More"),
 	[AgentSessionSection.Repository]: localize('agentSessions.noRepository', "Other"),
+	[AgentSessionSection.Finished]: localize('agentSessions.finishedSection', "Finished"),
 };
 
 const DAY_THRESHOLD = 24 * 60 * 60 * 1000;
@@ -1822,7 +1863,7 @@ export class AgentSessionsIdentityProvider implements IIdentityProvider<IAgentSe
 
 	getId(element: IAgentSessionsModel | AgentSessionListItem): string {
 		if (isAgentSessionSection(element)) {
-			return `section-${element.section}-${element.label}`;
+			return `section-${element.section}-${element.id ?? element.label}`;
 		}
 
 		if (isAgentSessionShowMore(element)) {

@@ -13,11 +13,17 @@
 	},
 	"overrideCommand": false,
 	"privileged": true,
+	"runArgs": ["--add-host=host.docker.internal:host-gateway"],
 	"mounts": [
 		{
 			"source": "vscode-dev",
 			"target": "/vscode-dev",
 			"type": "volume"
+		},
+		{
+			"source": "${localWorkspaceFolder}/../vscode-tools",
+			"target": "${containerWorkspaceFolder}/../vscode-tools",
+			"type": "bind"
 		}
 	],
 	"postCreateCommand": "./.devcontainer/post-create.sh",

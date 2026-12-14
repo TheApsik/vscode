@@ -76,6 +76,8 @@ export class MockChatModel extends Disposable implements IChatModel {
 	setRepoData(data: IExportableRepoData | undefined): void { this.repoData = data; }
 	workingDirectory: URI | undefined = undefined;
 	setWorkingDirectory(uri: URI | undefined): void { this.workingDirectory = uri; }
+	parentSessionResource: URI | undefined = undefined;
+	setParentSessionResource(uri: URI | undefined): void { this.parentSessionResource = uri; }
 	readonly onDidChangePendingRequests: Event<void> = this._register(new Emitter<void>()).event;
 	getPendingRequests(): readonly IChatPendingRequest[] { return []; }
 	readonly pendingRequestHandoffs = observableValue<readonly IChatRequestModel[]>(this, []);

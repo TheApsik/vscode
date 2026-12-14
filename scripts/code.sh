@@ -48,6 +48,14 @@ function code() {
 		DISABLE_TEST_EXTENSION=""
 	fi
 
+	# Ensure the BYOK language model config is present in the profile we are about to use.
+	# The seed script lives in the sibling vscode-tools repo; override its
+	# location with VSCODE_TOOLS_DIR.
+	TOOLS_DIR="${VSCODE_TOOLS_DIR:-$ROOT/../vscode-tools}"
+	if [[ -f "$TOOLS_DIR/scripts/seed-chat-language-models.mjs" ]]; then
+		node "$TOOLS_DIR/scripts/seed-chat-language-models.mjs" "$@" || true
+	fi
+
 	# Launch Code
 	exec "$CODE" . $DISABLE_TEST_EXTENSION "$@"
 }

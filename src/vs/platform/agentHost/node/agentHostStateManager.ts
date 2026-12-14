@@ -751,7 +751,6 @@ export class AgentHostStateManager extends Disposable {
 		let result = this._sessionSummaryChats.get(chats);
 		if (!result) {
 			result = chats
-				.filter(chat => chat.origin?.kind !== ChatOriginKind.Tool)
 				.map(chat => ({
 					resource: chat.resource,
 					title: chat.title,

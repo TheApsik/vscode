@@ -73,6 +73,7 @@ import { ChatModeService, IChatMode, IChatModeService, IChatModes } from '../com
 import { IChatService } from '../common/chatService/chatService.js';
 import { ChatRequestOriginService, IChatRequestOriginService } from '../common/chatRequestOrigin.js';
 import { ChatService } from '../common/chatService/chatServiceImpl.js';
+import { ISubagentRegistryService, SubagentRegistryService } from '../common/tools/builtinTools/subagentRegistryService.js';
 import { chatNetworkDomainConfigurationMigrations, chatNetworkDomainConfigurationProperties } from './chatNetworkConfiguration.js';
 import { IChatSessionsService } from '../common/chatSessionsService.js';
 import { ChatSideChatService, IChatSideChatService } from '../common/chatSideChatService.js';
@@ -249,6 +250,8 @@ import { ChatPetWidgetService, IChatPetWidgetService } from './widget/chatPetWid
 import { ChatPromoNotificationContribution } from './chatPromoNotification.js';
 import { ChatExpNotificationContribution } from './expNotification/chatExpNotificationContribution.js';
 import { ChatQuotaNotificationContribution } from './chatQuotaNotification.js';
+import { ChatRepetitionWarningNotificationContribution } from './chatRepetitionWarningService.js';
+import { ChatRepetitionModelDetectorContribution } from './chatRepetitionModelDetector.js';
 import { ChatRepoInfoContribution } from './chatRepoInfo.js';
 import { ChatSetupContribution, ChatTeardownContribution } from './chatSetup/chatSetupContributions.js';
 import { ChatEntitlementSimulationContribution, SimulateChatEntitlementAction } from './chatSetup/chatEntitlementSimulation.js';
@@ -259,6 +262,7 @@ import { EditorSideChatProviderContribution } from './chatSideChatProvider.js';
 import { AskSelectionInSideChatAction, EditorResponseSelectionSideChatContribution } from './responseSelectionSideChatController.js';
 import { ChatStatusBarEntry } from './chatStatus/chatStatusEntry.js';
 import { CodexStatusBarEntry } from './chatStatus/codexStatusEntry.js';
+import { ChatTokenUsageStatusEntry } from './chatStatus/chatTokenUsageStatusEntry.js';
 import { ChatTipService, IChatTipService } from './chatTipService.js';
 import { ChatWindowNotifier } from './chatWindowNotifier.js';
 import { AIChatCustomizationsUrlHandler } from './aiCustomization/aiCustomizationUrlHandler.js';
@@ -691,6 +695,24 @@ configurationRegistry.registerConfiguration({
 			],
 			description: nls.localize('chat.experimental.incrementalRendering.buffering', "Controls how content is buffered before rendering during incremental rendering. Lower buffering levels render faster but may show incomplete sentences or partially formed markdown."),
 			default: 'word',
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorEnabled]: {
+			type: 'boolean',
+			description: nls.localize('chat.experimental.repetitionMonitor.enabled', "Scans streaming chat responses for repeated token generation and highlights the repeated segments. The highlight color encodes how deeply nested the repetition is."),
+			default: true,
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorWarningThreshold]: {
+			type: 'number',
+			description: nls.localize('chat.experimental.repetitionMonitor.warningThreshold', "Minimum number of repeated characters that must be detected in a streaming response before the repetition is reported and a warning notification is shown. Lower values are more sensitive but may produce false positives."),
+			default: 300,
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorAutoRecovery]: {
+			type: 'boolean',
+			description: nls.localize('chat.experimental.repetitionMonitor.autoRecovery', "When a streaming response is detected to be repeating itself, automatically stop the request and send a short nudge to break the loop, instead of only showing a warning with Stop / Try-to-recovery actions."),
+			default: false,
 			tags: ['experimental'],
 		},
 		[ChatConfiguration.CollapseCompletedResponses]: {
@@ -3520,12 +3542,15 @@ registerWorkbenchContribution2(ChatEntitlementSimulationContribution.ID, ChatEnt
 registerAction2(SimulateChatEntitlementAction);
 registerWorkbenchContribution2(ChatMicrosoftSignInProbeContribution.ID, ChatMicrosoftSignInProbeContribution, WorkbenchPhase.Eventually);
 registerWorkbenchContribution2(ChatQuotaNotificationContribution.ID, ChatQuotaNotificationContribution, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(ChatRepetitionWarningNotificationContribution.ID, ChatRepetitionWarningNotificationContribution, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(ChatRepetitionModelDetectorContribution.ID, ChatRepetitionModelDetectorContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(ChatPromoNotificationContribution.ID, ChatPromoNotificationContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(ChatExpNotificationContribution.ID, ChatExpNotificationContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(HasByokModelsContribution.ID, HasByokModelsContribution, WorkbenchPhase.BlockRestore);
 registerWorkbenchContribution2(ChatTeardownContribution.ID, ChatTeardownContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(ChatStatusBarEntry.ID, ChatStatusBarEntry, WorkbenchPhase.BlockRestore);
 registerWorkbenchContribution2(CodexStatusBarEntry.ID, CodexStatusBarEntry, WorkbenchPhase.BlockRestore);
+registerWorkbenchContribution2(ChatTokenUsageStatusEntry.ID, ChatTokenUsageStatusEntry, WorkbenchPhase.BlockRestore);
 registerWorkbenchContribution2(BuiltinToolsContribution.ID, BuiltinToolsContribution, WorkbenchPhase.Eventually);
 registerWorkbenchContribution2(ClientToolSetsContribution.ID, ClientToolSetsContribution, WorkbenchPhase.Eventually);
 registerWorkbenchContribution2(UsagesToolContribution.ID, UsagesToolContribution, WorkbenchPhase.BlockRestore);
@@ -3606,6 +3631,7 @@ registerSingleton(IChatSpeechToTextService, ChatSpeechToTextService, Instantiati
 registerSingleton(IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient, InstantiationType.Delayed);
 registerSingleton(IChatTransferService, ChatTransferService, InstantiationType.Delayed);
 registerSingleton(IChatService, ChatService, InstantiationType.Delayed);
+registerSingleton(ISubagentRegistryService, SubagentRegistryService, InstantiationType.Delayed);
 registerSingleton(IChatWidgetService, ChatWidgetService, InstantiationType.Delayed);
 registerSingleton(IChatSuggestedRequestService, ChatSuggestedRequestService, InstantiationType.Delayed);
 registerSingleton(IChatInputSuggestionService, ChatInputSuggestionService, InstantiationType.Delayed);

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { asArray, equals as arraysEqual } from '../../../../../base/common/arrays.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { softAssertNever } from '../../../../../base/common/assert.js';
 import { VSBuffer, decodeHex, encodeHex } from '../../../../../base/common/buffer.js';
 import { IStringDictionary } from '../../../../../base/common/collections.js';
@@ -2203,6 +2204,13 @@ export interface IChatModel extends IDisposable {
 	readonly workingDirectory: URI | undefined;
 	setWorkingDirectory(uri: URI | undefined): void;
 
+	/**
+	 * The session resource of the parent session that spawned this subagent.
+	 * Only set for subagent sessions. Persisted so the parent link survives window reload.
+	 */
+	readonly parentSessionResource: URI | undefined;
+	setParentSessionResource(uri: URI | undefined): void;
+
 	readonly onDidChangePendingRequests: Event<void>;
 	getPendingRequests(): readonly IChatPendingRequest[];
 	/** Display-only requests whose host pending entry was consumed before its transcript turn arrived. */
@@ -2411,6 +2419,8 @@ export interface ISerializableChatData3 extends Omit<ISerializableChatData2, 've
 	pendingRequests?: ISerializablePendingRequestData[];
 	/** The working directory URI associated with this session (sessions/agents window). */
 	workingDirectory?: string;
+	/** The parent session resource URI (subagent sessions only). */
+	parentSessionResource?: string;
 	sessionCostInfo?: IChatSessionCost;
 }
 
@@ -2935,6 +2945,30 @@ export class ChatModel extends Disposable implements IChatModel {
 		this._workingDirectory = uri;
 	}
 
+	private _parentSessionResource: URI | undefined;
+	public get parentSessionResource(): URI | undefined {
+		return this._parentSessionResource;
+	}
+	public setParentSessionResource(uri: URI | undefined): void {
+		this._parentSessionResource = uri;
+	}
+
+	/**
+	 * Cancellation token source for externally-invoked agents (e.g. subagents).
+	 * Set by the tool that invokes the agent; cancelled by the chat service when
+	 * the user stops the session or sends a new request. Cleared after completion.
+	 */
+	externalCancellationTokenSource: CancellationTokenSource | undefined;
+
+	/**
+	 * The source string that triggered the cancellation of this subagent's
+	 * in-progress request. Set by the chat service (cancelCurrentRequest or
+	 * sendRequestInternal) before cancelling. Read by the tool after invokeAgent
+	 * returns to distinguish plain-stop from stop-and-send. Cleared by the tool
+	 * after reading.
+	 */
+	subagentCancellationSource: string | undefined;
+
 	getPendingRequests(): readonly IChatPendingRequest[] {
 		return this._pendingRequests;
 	}
@@ -3319,6 +3353,7 @@ export class ChatModel extends Disposable implements IChatModel {
 		this._repoData = isValidFullData && initialData.repoData ? initialData.repoData : undefined;
 
 		this._workingDirectory = isValidFullData && initialData.workingDirectory ? URI.parse(initialData.workingDirectory) : undefined;
+		this._parentSessionResource = isValidFullData && initialData.parentSessionResource ? URI.parse(initialData.parentSessionResource) : undefined;
 
 		// Hydrate pending requests from serialized data
 		if (isValidFullData && initialData.pendingRequests) {
@@ -3930,6 +3965,7 @@ export class ChatModel extends Disposable implements IChatModel {
 			customTitle: this._customTitle,
 			inputState: this.inputModel.toJSON(),
 			workingDirectory: this._workingDirectory?.toString(),
+			parentSessionResource: this._parentSessionResource?.toString(),
 			sessionCostInfo: this.sessionCostInfo,
 		};
 	}

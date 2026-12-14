@@ -1,0 +1,155 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
+import { ChatRepetitionMonitor, findRepeatingTail } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
+
+function repeat(unit: string, times: number): string {
+	let out = '';
+	for (let i = 0; i < times; i++) {
+		out += unit;
+	}
+	return out;
+}
+
+suite('ChatRepetitionMonitor', () => {
+
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	suite('findRepeatingTail', () => {
+
+		test('returns null for empty text', () => {
+			assert.strictEqual(findRepeatingTail(''), null);
+		});
+
+		test('detects a long sentence repeated many times', () => {
+			// The scenario that motivated this fix: a ~295-char sentence repeated.
+			const sentence = 'The real issue is that the agent is returning an error result with "The operation was interrupted" rather than throwing, so my invokeError check won\'t catch it. I need to also check if the result\'s error details contain cancellation-related keywords to properly detect when the user stopped the subagent. ';
+			const text = repeat(sentence, 15);
+			const tail = findRepeatingTail(text);
+			assert.ok(tail, 'expected a repeating tail');
+			assert.strictEqual(tail!.period, sentence.length);
+			assert.strictEqual(tail!.count, 15);
+			assert.strictEqual(tail!.start, 0);
+		});
+
+		test('detects a repeated unit with a non-periodic prefix', () => {
+			const unit = 'alpha beta gamma delta ';
+			const prefix = 'some intro text that is not repeated ';
+			const text = prefix + repeat(unit, 6);
+			const tail = findRepeatingTail(text);
+			assert.ok(tail, 'expected a repeating tail');
+			assert.strictEqual(tail!.period, unit.length);
+			// The tail starts at (or within one partial char of) the first repeated
+			// unit; the algorithm may fold a trailing partial block of the prefix
+			// into the tail.
+			assert.ok(tail!.start >= prefix.length - 1 && tail!.start <= prefix.length, `expected start near ${prefix.length}, got ${tail!.start}`);
+			// The tail covers the full repeated content.
+			assert.ok(text.length - tail!.start >= repeat(unit, 6).length - 1, `expected tail to cover the repeated content, got ${text.length - tail!.start}`);
+		});
+
+		test('does not report short stuttering as a meaningful period', () => {
+			// "ababab..." has a period of 2, which is below the minimum period.
+			const text = repeat('ab', 50);
+			const tail = findRepeatingTail(text);
+			// The algorithm still finds the period; the guard lives in detectRepetitions.
+			assert.ok(tail);
+			assert.strictEqual(tail!.period, 2);
+		});
+
+		test('returns a single-char period for a run of identical chars', () => {
+			const tail = findRepeatingTail('aaaaaaaaaa');
+			assert.ok(tail);
+			assert.strictEqual(tail!.period, 1);
+		});
+	});
+
+	suite('monitor detection', () => {
+
+		function createMonitor(text: string, rawText?: string, minLength?: number): { monitor: ChatRepetitionMonitor; detected: (number | undefined)[] } {
+			const root = document.createElement('div');
+			root.textContent = text;
+			const monitor = new ChatRepetitionMonitor(root, minLength);
+			const detected: (number | undefined)[] = [];
+			const subscription = monitor.onDidChangeDetection(length => detected.push(length));
+			if (rawText) {
+				monitor.setRawText(rawText);
+			}
+			monitor.reapply();
+			subscription.dispose();
+			return { monitor, detected };
+		}
+
+		test('detects a long repeated sentence', () => {
+			const sentence = 'The real issue is that the agent is returning an error result with "The operation was interrupted" rather than throwing, so my invokeError check won\'t catch it. I need to also check if the result\'s error details contain cancellation-related keywords to properly detect when the user stopped the subagent. ';
+			const { monitor, detected } = createMonitor(repeat(sentence, 15));
+			assert.ok(detected[detected.length - 1], 'expected a detection');
+			assert.ok((detected[detected.length - 1] ?? 0) >= 300, `expected detection >= 300, got ${detected[detected.length - 1]}`);
+			monitor.dispose();
+		});
+
+		test('does not flag short stuttering', () => {
+			const { monitor, detected } = createMonitor(repeat('ab', 50));
+			assert.strictEqual(detected[detected.length - 1], undefined);
+			monitor.dispose();
+		});
+
+		test('does not flag non-periodic prose', () => {
+			const prose = 'This is a perfectly normal sentence. And here is another one that says something different. The third sentence is also unique and does not repeat the previous ones at all. We keep going with fresh ideas and no repetition whatsoever in this block of text.';
+			const { monitor, detected } = createMonitor(prose);
+			assert.strictEqual(detected[detected.length - 1], undefined);
+			monitor.dispose();
+		});
+
+		test('detects repetition in text longer than 4000 characters', () => {
+			// A ~200-char unit repeated 30 times = 6000 chars total.
+			const unit = 'x'.repeat(200) + ' ';
+			const { monitor, detected } = createMonitor(repeat(unit, 30));
+			assert.ok(detected[detected.length - 1], 'expected a detection in long text');
+			assert.ok((detected[detected.length - 1] ?? 0) >= 300, `expected detection >= 300, got ${detected[detected.length - 1]}`);
+			monitor.dispose();
+		});
+
+		test('does not detect when tail is below minLength', () => {
+			// A 100-char unit repeated 2 times = 200 chars total, below the default 300.
+			const unit = 'y'.repeat(100) + ' ';
+			const { monitor, detected } = createMonitor(repeat(unit, 2));
+			assert.strictEqual(detected[detected.length - 1], undefined);
+			monitor.dispose();
+		});
+
+		test('detects when tail meets a custom minLength', () => {
+			// A 100-char unit repeated 2 times = 200 chars total.
+			const unit = 'z'.repeat(100) + ' ';
+			const { monitor, detected } = createMonitor(repeat(unit, 2), undefined, 150);
+			assert.ok(detected[detected.length - 1], 'expected a detection with lower minLength');
+			monitor.dispose();
+		});
+
+		test('detects using raw text when the rendered text is shorter', () => {
+			// The raw markdown carries bold markers that are stripped when
+			// rendered, so the rendered text is shorter than the raw text. The
+			// raw text reaches the 300 threshold; the rendered text does not.
+			const rawUnit = '**abcdefgh**\n'; // 13 chars (period >= 8)
+			const renderedUnit = 'abcdefgh\n'; // 9 chars
+			const raw = repeat(rawUnit, 24); // 312 chars
+			const rendered = repeat(renderedUnit, 24); // 216 chars
+			assert.ok(raw.length >= 300, `raw should reach threshold, got ${raw.length}`);
+			assert.ok(rendered.length < 300, `rendered should be below threshold, got ${rendered.length}`);
+			const { monitor, detected } = createMonitor(rendered, raw);
+			assert.ok(detected[detected.length - 1], 'expected a detection driven by the raw text');
+			monitor.dispose();
+		});
+
+		test('does not detect when neither raw nor rendered text reaches the threshold', () => {
+			const rawUnit = '**hi**\n';
+			const renderedUnit = 'hi\n';
+			const { monitor, detected } = createMonitor(repeat(renderedUnit, 10), repeat(rawUnit, 10));
+			assert.strictEqual(detected[detected.length - 1], undefined);
+			monitor.dispose();
+		});
+	});
+});

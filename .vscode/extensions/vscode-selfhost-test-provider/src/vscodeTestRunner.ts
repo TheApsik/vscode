@@ -140,11 +140,20 @@ export abstract class VSCodeTestRunner {
 	}
 
 	protected getEnvironment(_remoteDebugPort?: number): NodeJS.ProcessEnv {
-		return {
+		const env: NodeJS.ProcessEnv = {
 			...process.env,
 			ELECTRON_RUN_AS_NODE: undefined,
 			ELECTRON_ENABLE_LOGGING: '1',
 		};
+		// Dev-container workaround: the extension host inherits DISPLAY=:0, a
+		// host-forwarded X socket with no usable auth, so Electron aborts with
+		// "Missing X server or $DISPLAY". The working desktop is the TigerVNC
+		// server on :1, so point Electron there instead.
+		if (!env.DISPLAY || env.DISPLAY === ':0') {
+			env.DISPLAY = ':1';
+			env.XAUTHORITY = '/home/node/.Xauthority';
+		}
+		return env;
 	}
 
 	private prepareArguments(

@@ -1,0 +1,441 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import * as dom from '../../../../../../base/browser/dom.js';
+import { Emitter, Event } from '../../../../../../base/common/event.js';
+import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
+
+/**
+ * A span of rendered text that was detected as a repeated segment. Offsets are
+ * character offsets into the concatenated rendered text of the markdown part,
+ * in document order.
+ */
+interface IRepetitionSpan {
+	readonly start: number;
+	readonly end: number;
+	/** 1-based depth of the repetition expansion. Drives the highlight hue. */
+	readonly layer: number;
+}
+
+interface ITextSegment {
+	readonly node: Text;
+	readonly start: number;
+	readonly end: number;
+}
+
+/**
+ * Monitors the rendered text of a chat markdown/thinking part for repeated
+ * generation (the model looping over the same tokens) and highlights the
+ * repeated segments in the DOM. The highlight is a background tint on the
+ * text itself (like `<mark>`), not a frame around it.
+ *
+ * Detection runs on every `reapply()` call, which happens on every streaming
+ * update. When a raw text has been set via {@link setRawText}, detection runs
+ * on that raw text — the same input the model-level detector uses — so that
+ * formatting stripped during rendering (e.g. `**`, ` ``` `, `#`) does not
+ * shrink the detected tail below the threshold. The found tail is then mapped
+ * onto the rendered DOM for highlighting. When no raw text is set, detection
+ * falls back to the rendered text. A minimum repeated length (configurable
+ * via `chat.experimental.repetitionMonitor.warningThreshold`) filters out
+ * short stuttering.
+ *
+ * Detection algorithm:
+ * Uses the Z-algorithm on the reversed text to find the smallest period of
+ * the text's tail. If the tail is periodic, the span from the start of the
+ * repeating tail to the end of the text is highlighted. A minimum period and
+ * tail length guard filters out short stuttering (e.g. "ababab").
+ */
+export class ChatRepetitionMonitor extends Disposable {
+
+	private static readonly SPAN_CLASS = 'chat-repeated-segment';
+	/** Fallback minimum repeated length used when no (valid) configured value is provided. */
+	private static readonly DEFAULT_MIN_LENGTH = 300;
+
+	private readonly minLength: number;
+	private root: HTMLElement;
+	/**
+	 * The raw (unrendered) text of the content part, used for detection.
+	 * When set, `detect()` runs `findRepeatingTail` on this text (same input
+	 * as the model detector) and maps the result onto the rendered DOM for
+	 * highlighting. When not set, detection falls back to the rendered text.
+	 */
+	private _rawText: string | undefined;
+	// Reassigned in setRoot() to swap the active store when the root changes,
+	// freezing the previous root's highlights in place.
+	// eslint-disable-next-line local/code-no-potentially-unsafe-disposables
+	private _highlightDisposables: DisposableStore;
+	/** Highlight disposables from previous roots, kept so their highlights stay frozen in place. */
+	private readonly _frozenHighlightDisposables = this._register(new DisposableStore());
+
+	private readonly _onDidChangeDetection = this._register(new Emitter<number | undefined>());
+	/**
+	 * Fires when the length of the detected repeated tail changes. The value is
+	 * the number of characters in the repeated segment, or `undefined` when no
+	 * repetition is currently detected. Only fires when the value changes.
+	 */
+	readonly onDidChangeDetection: Event<number | undefined> = this._onDidChangeDetection.event;
+	private _lastDetectedLength: number | undefined;
+
+	constructor(
+		root: HTMLElement,
+		minLength?: number,
+	) {
+		super();
+		this.root = root;
+		this.minLength = (minLength && minLength > 0) ? Math.floor(minLength) : ChatRepetitionMonitor.DEFAULT_MIN_LENGTH;
+		this._highlightDisposables = this._register(new DisposableStore());
+	}
+
+	/**
+	 * Points the monitor at a different rendered container. The thinking part
+	 * reassigns its text container as new reasoning sections stream in; the
+	 * previous container's highlights are kept frozen in place.
+	 */
+	setRoot(root: HTMLElement): void {
+		if (root === this.root) {
+			return;
+		}
+		this._frozenHighlightDisposables.add(this._highlightDisposables);
+		this._highlightDisposables = this._register(new DisposableStore());
+		this.root = root;
+	}
+
+	/**
+	 * Sets the raw (unrendered) text of the content part. Detection runs on
+	 * this text — the same input the model-level detector uses — so that
+	 * formatting stripped during rendering (e.g. `**`, ` ``` `, `#`) does not
+	 * shrink the detected tail below the threshold. The found tail is then
+	 * mapped onto the rendered DOM for highlighting.
+	 */
+	setRawText(rawText: string): void {
+		this._rawText = rawText;
+	}
+
+	/**
+	 * Runs detection and applies the resulting highlights. Detection runs on
+	 * the raw text when one has been set (via {@link setRawText}), matching
+	 * the model-level detector; otherwise it falls back to the rendered text.
+	 * The highlight range is derived from the rendered text so it lands on
+	 * the correct DOM positions.
+	 */
+	private detect(): IRepetitionSpan[] {
+		const { text: renderedText } = this.collectTextAndSegments();
+		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
+		const sourceTail = findRepeatingTail(sourceText);
+		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength) {
+			this.applyHighlights([]);
+			this.reportDetectedLength([]);
+			return [];
+		}
+		// Map the detected tail onto the rendered text. Prefer the rendered
+		// text's own repeating tail (accurate DOM range); fall back to a
+		// proportional mapping when the rendered text is not periodic.
+		let start = Math.floor(renderedText.length * (sourceTail.start / sourceText.length));
+		const renderedTail = findRepeatingTail(renderedText);
+		if (renderedTail && renderedTail.period >= MIN_PERIOD_LENGTH) {
+			start = renderedTail.start;
+		}
+		if (start < 0) {
+			start = 0;
+		}
+		if (start >= renderedText.length) {
+			start = renderedText.length;
+		}
+		const spans: IRepetitionSpan[] = start < renderedText.length ? [{ start, end: renderedText.length, layer: 1 }] : [];
+		this.applyHighlights(spans);
+		this.reportDetectedLength(spans);
+		return spans;
+	}
+
+	/**
+	 * Computes the length of the detected repeated tail and fires
+	 * {@link onDidChangeDetection} when it changes. The length is the size of
+	 * the outermost (highest layer) span, which is the full extent of the
+	 * repeated segment.
+	 */
+	private reportDetectedLength(spans: IRepetitionSpan[]): void {
+		const detectedLength = spans.length > 0 ? spans[0].end - spans[0].start : undefined;
+		if (detectedLength === this._lastDetectedLength) {
+			return;
+		}
+		this._lastDetectedLength = detectedLength;
+		this._onDidChangeDetection.fire(detectedLength);
+	}
+
+	/**
+	 * Re-runs detection after the DOM has been rebuilt by a re-render. Called
+	 * on every streaming update so that newly repeated segments are
+	 * highlighted as soon as they appear.
+	 */
+	reapply(): void {
+		this.detect();
+	}
+
+	/** Removes all highlights. */
+	clear(): void {
+		this._highlightDisposables.clear();
+	}
+
+	/**
+	 * Walks the rendered DOM and produces both the full text (with newlines
+	 * inserted for `<br>` and block-level elements so line structure is
+	 * preserved) and the text-node segments whose offsets index into that
+	 * text. Newlines are not backed by text nodes, so they appear in the text
+	 * but not in the segments.
+	 */
+	private collectTextAndSegments(): { text: string; segments: ITextSegment[]; totalLength: number } {
+		const segments: ITextSegment[] = [];
+		let text = '';
+		let offset = 0;
+		const walk = (node: Node): void => {
+			if (node.nodeType === 3 /* Node.TEXT_NODE */) {
+				const textNode = node as Text;
+				const length = textNode.data.length;
+				if (length > 0) {
+					segments.push({ node: textNode, start: offset, end: offset + length });
+					text += textNode.data;
+					offset += length;
+				}
+				return;
+			}
+			if (node.nodeType !== 1 /* Node.ELEMENT_NODE */) {
+				return;
+			}
+			const element = node as Element;
+			const tag = element.tagName.toLowerCase();
+			if (tag === 'br') {
+				text += '\n';
+				offset += 1;
+				return;
+			}
+			if (isBlockElement(tag)) {
+				// Insert a single newline before the block element (except for
+				// the first one) so that separate blocks are treated as
+				// separate lines. No trailing newline is added, to avoid
+				// double newlines between adjacent blocks.
+				if (offset > 0) {
+					text += '\n';
+					offset += 1;
+				}
+				for (const child of element.childNodes) {
+					walk(child);
+				}
+				return;
+			}
+			for (const child of element.childNodes) {
+				walk(child);
+			}
+		};
+		// Walk the root's children (not the root itself) so the container
+		// div does not contribute a spurious leading/trailing newline.
+		for (const child of this.root.childNodes) {
+			walk(child);
+		}
+		return { text, segments, totalLength: text.length };
+	}
+
+	private applyHighlights(spans: IRepetitionSpan[]): void {
+		this._highlightDisposables.clear();
+		if (spans.length === 0) {
+			return;
+		}
+		// Wrap the outermost (highest layer) span first so that inner spans can
+		// be wrapped inside it. Wrapping does not change the text content, so the
+		// character offsets stay valid; the text nodes are re-collected before
+		// each wrap to work on the current DOM state.
+		const sorted = [...spans].sort((a, b) => (b.layer - a.layer) || (a.start - b.start));
+		for (const span of sorted) {
+			if (span.end <= span.start || span.start < 0) {
+				continue;
+			}
+			const { segments, totalLength } = this.collectTextAndSegments();
+			if (span.end > totalLength) {
+				continue;
+			}
+			this.wrapRange(segments, span.start, span.end, span.layer);
+		}
+	}
+
+	private wrapRange(segments: ITextSegment[], start: number, end: number, layer: number): void {
+		const doc = this.root.ownerDocument;
+		// Group the affected text nodes by parent so each parent's nodes are
+		// wrapped in a single span (a span cannot span across parents).
+		const byParent = new Map<Node, { node: Text; from: number; to: number }[]>();
+		for (const segment of segments) {
+			const from = Math.max(start, segment.start);
+			const to = Math.min(end, segment.end);
+			if (from >= to) {
+				continue;
+			}
+			const parent = segment.node.parentNode;
+			if (!parent) {
+				continue;
+			}
+			const list = byParent.get(parent) ?? [];
+			list.push({ node: segment.node, from: from - segment.start, to: to - segment.start });
+			byParent.set(parent, list);
+		}
+		for (const [parent, parts] of byParent) {
+			const span = dom.$(`span.${ChatRepetitionMonitor.SPAN_CLASS}`);
+			span.style.setProperty('--repetition-layer', String(layer));
+			const firstNode = parts[0].node;
+			const lastNode = parts[parts.length - 1].node;
+
+			// Prefer surroundContents: it moves ALL nodes within the range
+			// (text nodes, <br>, inline elements) into the span, preserving
+			// line breaks. Falls back to manual text-only wrapping if the
+			// range crosses element boundaries that can't be cleanly wrapped.
+			let wrapped = false;
+			try {
+				const range = doc.createRange();
+				range.setStart(firstNode, parts[0].from);
+				range.setEnd(lastNode, parts[parts.length - 1].to);
+				range.surroundContents(span);
+				wrapped = true;
+			} catch {
+				// Fall through to manual approach below.
+			}
+
+			if (!wrapped) {
+				// Manual fallback: build the span content from text node slices.
+				// Fully-covered middle nodes are moved into the span whole; the
+				// first and last nodes contribute only their covered slice.
+				for (let i = 0; i < parts.length; i++) {
+					const part = parts[i];
+					if (i > 0 && i < parts.length - 1) {
+						span.appendChild(part.node);
+					} else {
+						span.appendChild(doc.createTextNode(part.node.data.slice(part.from, part.to)));
+					}
+				}
+				parent.insertBefore(span, firstNode);
+				const firstBefore = firstNode.data.slice(0, parts[0].from);
+				if (firstBefore) {
+					const beforeNode = doc.createTextNode(firstBefore);
+					firstNode.replaceWith(beforeNode);
+					beforeNode.after(span);
+				} else {
+					firstNode.remove();
+				}
+				const lastAfter = lastNode.data.slice(parts[parts.length - 1].to);
+				if (lastNode !== firstNode) {
+					if (lastAfter) {
+						lastNode.replaceWith(doc.createTextNode(lastAfter));
+					} else {
+						lastNode.remove();
+					}
+				} else if (lastAfter) {
+					span.after(doc.createTextNode(lastAfter));
+				}
+			}
+
+			this._highlightDisposables.add({
+				dispose: () => {
+					const spanParent = span.parentNode;
+					if (!spanParent) {
+						return;
+					}
+					const children = Array.from(span.childNodes);
+					span.replaceWith(...children);
+					spanParent.normalize();
+				}
+			});
+		}
+	}
+}
+
+/** Block-level elements that should be treated as line breaks in the collected text. */
+const BLOCK_ELEMENTS = new Set([
+	'address', 'article', 'aside', 'blockquote', 'dd', 'details', 'div', 'dl',
+	'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2',
+	'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p',
+	'pre', 'section', 'table', 'ul',
+]);
+
+function isBlockElement(tag: string): boolean {
+	return BLOCK_ELEMENTS.has(tag);
+}
+
+/** The repeating tail of a text, as found by {@link findRepeatingTail}. */
+export interface IRepeatingTail {
+	/** Start offset (into `text`) of the repeating tail. */
+	readonly start: number;
+	/** Length of the smallest repeating unit (the period). */
+	readonly period: number;
+	/** Number of full repetitions of the period in the tail (>= 1). */
+	readonly count: number;
+}
+
+/**
+ * Finds the repeating tail of `text` using the Z-algorithm on the reversed
+ * text. Returns `null` if the text is empty. The "repeating tail" is the
+ * longest suffix of `text` that is periodic with some period: the suffix
+ * decomposes into full repetitions of a block plus at most one partial block
+ * at the end. The result also reports the period length and the number of
+ * full repetitions, which callers use to filter out short stuttering.
+ */
+export function findRepeatingTail(text: string): IRepeatingTail | null {
+	const n = text.length;
+	if (n === 0) {
+		return null;
+	}
+
+	const r = new Uint16Array(n);
+	for (let i = 0; i < n; i++) {
+		r[i] = text.charCodeAt(n - 1 - i);
+	}
+
+	const z = new Int32Array(n);
+	for (let i = 1, l = 0, rt = 0; i < n; i++) {
+		let k = i < rt ? Math.min(rt - i, z[i - l]) : 0;
+		while (i + k < n && r[k] === r[i + k]) {
+			k++;
+		}
+		z[i] = k;
+		if (i + k > rt) {
+			l = i;
+			rt = i + k;
+		}
+	}
+
+	let len = 1;
+	let accepted = 1;
+	// The smallest confirmed period, before it is multiplied out to cover the
+	// whole repeating tail. This is the length of a single repeated unit.
+	let basePeriod = 1;
+
+	for (; ;) {
+		let q = len;
+		while (q + len <= n && z[q] < len) {
+			q++;
+		}
+		if (q + len > n) {
+			break;
+		}
+
+		if (q === len) {
+			basePeriod = len;
+			let k = 2;
+			while (k * len < n && z[k * len] >= len) {
+				k++;
+			}
+			len *= k;
+			accepted = len;
+		} else {
+			len = q;
+		}
+	}
+
+	const partial = accepted < n ? z[accepted] : 0;
+	const start = n - accepted - partial;
+	const tailLength = n - start;
+	return { start, period: basePeriod, count: Math.max(1, Math.floor(tailLength / basePeriod)) };
+}
+
+/**
+ * Minimum length of the repeating unit (period) for a detection to be
+ * reported. Filters out short stuttering (e.g. "ababab").
+ */
+const MIN_PERIOD_LENGTH = 8;

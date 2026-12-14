@@ -11,7 +11,9 @@ import { ScrollbarVisibility } from '../../../../../../base/common/scrollable.js
 import { IChatExternalEdit, IChatMarkdownContent, IChatTerminalToolInvocationData, IChatThinkingPart, IChatToolInvocation, IChatToolInvocationSerialized } from '../../../common/chatService/chatService.js';
 import { IChatContentPart, IChatContentPartDiffData, IChatContentPartDiffSource, IChatContentPartRenderContext } from './chatContentParts.js';
 import { aggregateChatEditDiffs, ChatEditStatsButton } from './chatEditStatsButton.js';
-import { IChatRendererContent } from '../../../common/model/chatViewModel.js';
+import { ChatRepetitionMonitor } from './chatRepetitionMonitor.js';
+import { IChatRepetitionWarningService } from '../../chatRepetitionWarningService.js';
+import { IChatRendererContent, isResponseVM } from '../../../common/model/chatViewModel.js';
 import { ChatConfiguration, ChatProgressVerbosity, ThinkingDisplayMode } from '../../../common/constants.js';
 import { ChatTreeItem } from '../../chat.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -459,6 +461,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 	private summaryRowItems: HTMLElement[] = [];
 	private summaryRowResults: (IRenderedMarkdown | undefined)[] = [];
 	private summaryRowTexts: string[] = [];
+	private _repetitionMonitor: ChatRepetitionMonitor | undefined;
 	private readonly retiredSummaryRowResults: IRenderedMarkdown[] = [];
 	private wrapper!: HTMLElement;
 	private fixedScrollingMode: boolean = false;
@@ -563,6 +566,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		@ITelemetryService telemetryService: ITelemetryService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
+		@IChatRepetitionWarningService private readonly repetitionWarningService: IChatRepetitionWarningService,
 	) {
 		const initialText = extractTextFromPart(content);
 		const containsReasoning = initialText.trim().length > 0;
@@ -1242,6 +1246,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 			if (this.textContainer) {
 				clearNode(this.textContainer);
 			}
+			this.reapplyRepetitionMonitor();
 			return;
 		}
 
@@ -1249,6 +1254,9 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		const summaryRows = splitReasoningSummaryRows(cleanedContent, false, headers);
 		if (summaryRows && this.textContainer?.parentNode) {
 			this.renderSummaryRows(summaryRows);
+			// The monitor's root is the last summary row, so feed that row's
+			// raw text for detection.
+			this.reapplyRepetitionMonitor(summaryRows[summaryRows.length - 1]);
 			return;
 		}
 		this.clearSummaryRows();
@@ -1257,6 +1265,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 			const { lineIndex, title } = headers[0];
 			const target = reuseExisting && previousHeader?.title === title ? this._markdownResult.value?.element : undefined;
 			this._markdownResult.value = this.renderThinkingMarkdownWithHeader(cleanedContent.split('\n'), lineIndex, title, target);
+			this.reapplyRepetitionMonitor(cleanedContent);
 			return;
 		}
 
@@ -1266,6 +1275,47 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		const target = reuseExisting ? this._markdownResult.value?.element : undefined;
 
 		this._markdownResult.value = this.renderThinkingMarkdown(this.textContainer, contentToRender, target);
+		this.reapplyRepetitionMonitor(cleanedContent);
+	}
+
+	/**
+	 * The container whose rendered text the repetition monitor should scan:
+	 * the last summary row while rows are shown, otherwise the text container.
+	 */
+	private getRepetitionMonitorRoot(): HTMLElement | undefined {
+		const lastRow = this.summaryRowItems[this.summaryRowItems.length - 1];
+		return lastRow ?? (this.textContainer || undefined);
+	}
+
+	/**
+	 * Re-runs repetition detection on the rendered thinking text. The monitor
+	 * is created lazily, only for actively streaming responses with the
+	 * experimental setting enabled, mirroring the markdown part. `rawText` is
+	 * the unrendered text of the current monitor root, fed to the monitor so
+	 * detection matches the model-level detector (which runs on raw text).
+	 */
+	private reapplyRepetitionMonitor(rawText?: string): void {
+		if (!isResponseVM(this.context.element) || this.context.element.isComplete) {
+			return;
+		}
+		if (!this.configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorEnabled)) {
+			return;
+		}
+		const root = this.getRepetitionMonitorRoot();
+		if (!root) {
+			return;
+		}
+		if (!this._repetitionMonitor) {
+			const minLength = this.configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
+			const monitor = new ChatRepetitionMonitor(root, minLength);
+			this._repetitionMonitor = this._register(monitor);
+			this._register(monitor.onDidChangeDetection(length => this.repetitionWarningService.setLength(monitor, length, this.context.element.sessionResource)));
+		}
+		this._repetitionMonitor.setRoot(root);
+		if (rawText) {
+			this._repetitionMonitor.setRawText(rawText);
+		}
+		this._repetitionMonitor.reapply();
 	}
 
 	private renderThinkingMarkdownWithHeader(lines: string[], headerIndex: number, title: string, target?: HTMLElement): IRenderedMarkdown {
@@ -3211,6 +3261,9 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		this.pendingRemovalFlushDisposable?.dispose();
 		this.pendingRemovalFlushDisposable = undefined;
 		this.pendingScrollDisposable?.dispose();
+		if (this._repetitionMonitor) {
+			this.repetitionWarningService.remove(this._repetitionMonitor);
+		}
 		super.dispose();
 	}
 }

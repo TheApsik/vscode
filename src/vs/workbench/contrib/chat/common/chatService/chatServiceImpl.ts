@@ -634,12 +634,13 @@ export class ChatService extends Disposable implements IChatService {
 			.filter(entry => !this._sessionModels.has(LocalChatSessionUri.forSession(entry.sessionId)) && entry.initialLocation === ChatAgentLocation.Chat && !entry.isEmpty)
 			.map((entry): IChatDetail => {
 				const sessionResource = LocalChatSessionUri.forSession(entry.sessionId);
-				const { workingDirectory: workingDirectoryStr, ...rest } = entry;
+				const { workingDirectory: workingDirectoryStr, parentSessionResource: parentSessionResourceStr, ...rest } = entry;
 				return ({
 					...rest,
 					sessionResource,
 					isActive: this._sessionModels.has(sessionResource),
 					workingDirectory: workingDirectoryStr ? URI.parse(workingDirectoryStr) : undefined,
+					parentSessionResource: parentSessionResourceStr ? URI.parse(parentSessionResourceStr) : undefined,
 				});
 			});
 	}
@@ -648,12 +649,13 @@ export class ChatService extends Disposable implements IChatService {
 		const index = await this._chatSessionStore.getIndex();
 		const metadata: IChatSessionEntryMetadata | undefined = index[sessionResource.toString()];
 		if (metadata) {
-			const { workingDirectory: workingDirectoryStr, ...rest } = metadata;
+			const { workingDirectory: workingDirectoryStr, parentSessionResource: parentSessionResourceStr, ...rest } = metadata;
 			return {
 				...rest,
 				sessionResource,
 				isActive: this._sessionModels.has(sessionResource),
 				workingDirectory: workingDirectoryStr ? URI.parse(workingDirectoryStr) : undefined,
+				parentSessionResource: parentSessionResourceStr ? URI.parse(parentSessionResourceStr) : undefined,
 			};
 		}
 
@@ -1762,6 +1764,17 @@ export class ChatService extends Disposable implements IChatService {
 		} else if (hasPendingRequest) {
 			this.trace('sendRequest', `Session ${sessionResource} already has a pending request`);
 			return { kind: 'rejected', reason: 'Request already in progress' };
+		} else if (model.requestInProgress.get()) {
+			// The model has an in-progress request that was not created via sendRequest
+			// (e.g. a subagent request created via addRequest + invokeAgent). Cancel it
+			// so the new request replaces it instead of creating a duplicate.
+			const lastRequest = model.lastRequest;
+			if (lastRequest?.response && !lastRequest.response.isComplete) {
+				lastRequest.response.cancel();
+			}
+			const concreteModel = model as ChatModel;
+			concreteModel.subagentCancellationSource = 'sendRequest-replace';
+			concreteModel.externalCancellationTokenSource?.cancel();
 		}
 
 		const requests = model.getRequests();
@@ -2774,8 +2787,22 @@ export class ChatService extends Disposable implements IChatService {
 		this.trace('cancelCurrentRequestForSession', `session: ${sessionResource}`);
 		const pendingRequest = this._pendingRequests.get(sessionResource);
 		if (!pendingRequest) {
+			// Handle the subagent case: the model has an in-progress request that was
+			// created via addRequest + invokeAgent (bypassing sendRequest), so there is
+			// no CancellableRequest in _pendingRequests. Cancel the in-progress response
+			// and the external cancellation token source so the agent actually stops.
+			const model = this._sessionModels.get(sessionResource);
+			if (model?.requestInProgress.get()) {
+				const lastRequest = model.lastRequest;
+				if (lastRequest?.response && !lastRequest.response.isComplete) {
+					lastRequest.response.cancel();
+				}
+				const concreteModel = model as ChatModel;
+				concreteModel.subagentCancellationSource = source;
+				concreteModel.externalCancellationTokenSource?.cancel();
+				return;
+			}
 			if (source !== 'archive') {
-				const model = this._sessionModels.get(sessionResource);
 				const requestInProgress = model?.requestInProgress.get();
 				const pendingRequestsCount = model?.getPendingRequests().length ?? 0;
 				const lastRequest = model?.lastRequest;
@@ -3142,5 +3169,6 @@ export async function chatModelToChatDetail(model: IChatModel): Promise<IChatDet
 		stats: await awaitStatsForSession(model),
 		lastResponseState: model.lastRequest?.response?.state ?? ResponseModelState.Pending,
 		workingDirectory: model.workingDirectory,
+		parentSessionResource: model.parentSessionResource,
 	};
 }

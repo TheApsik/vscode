@@ -589,6 +589,60 @@
 		color: var(--vscode-list-inactiveSelectionForeground);
 	}
 
+	/* A "Finished" group of subagents: indented, non-bold, smaller, with a
+	   continuous indent guide line connecting the parent to the children. */
+	.monaco-list-row.agent-session-section-finished {
+		&::before {
+			content: '';
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			left: calc(var(--vscode-spacing-size60) + var(--vscode-spacing-size80));
+			border-left: var(--vscode-strokeThickness) solid var(--vscode-tree-inactiveIndentGuidesStroke);
+			pointer-events: none;
+		}
+
+		/* Sit the group close to its parent: the twistie and contents are
+		   height:100% by default (so they ignore align-items), so override
+		   them to auto and top-align the whole row so the label sits right
+		   below the parent, level with the twistie. */
+		.monaco-tl-row {
+			align-items: flex-start;
+
+			.monaco-tl-twistie,
+			.monaco-tl-contents {
+				height: auto;
+			}
+		}
+
+		/* Align the twistie with the subagent dots below (same left edge),
+		   so the group's expand control sits at the group's indent level. */
+		.monaco-tl-twistie {
+			margin-left: var(--vscode-spacing-size280);
+			transform: none;
+			font-size: 10px;
+			/* nudge the arrow down to line up with the label text */
+			margin-top: 2px;
+		}
+
+		.agent-session-section {
+			/* match the "3 days ago" details-row text size */
+			font-size: 12px;
+			font-weight: var(--vscode-fontWeight-regular);
+			text-transform: none;
+			/* top-align the label so it sits level with the twistie */
+			align-items: flex-start;
+			/* pull the label closer to the twistie */
+			margin-left: -10px;
+			padding-left: 0;
+		}
+	}
+
+	/* Subagents grouped under a "Finished" section are rendered dimmed. */
+	.agent-session-chat-item.finished {
+		color: var(--vscode-descriptionForeground);
+	}
+
 	.agent-sessions-empty-filter-message {
 		padding: 8px 12px;
 		font-size: 12px;

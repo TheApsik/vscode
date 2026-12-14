@@ -66,6 +66,8 @@ import { allowedChatMarkdownHtmlTags } from '../chatContentMarkdownRenderer.js';
 import { IMarkdownDiffBlockData, MarkdownDiffBlockPart, parseUnifiedDiff } from './chatDiffBlockPart.js';
 import { ChatEditingActionContext } from '../../chatEditing/chatEditingActions.js';
 import { ChatInlineAttachmentRenderer, ChatMarkdownDecorationsRenderer } from './chatMarkdownDecorationsRenderer.js';
+import { ChatRepetitionMonitor } from './chatRepetitionMonitor.js';
+import { IChatRepetitionWarningService } from '../../chatRepetitionWarningService.js';
 import { CodeBlockPart, ICodeBlockData, ICodeBlockRenderOptions } from './codeBlockPart.js';
 import './media/chatCodeBlockPill.css';
 import { IDisposableReference } from './chatCollections.js';
@@ -153,6 +155,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	}
 
 	private readonly mathLayoutParticipants = new Set<() => void>();
+	private _repetitionMonitor: ChatRepetitionMonitor | undefined;
 	private readonly renderMarkdown: () => void;
 
 	/** Incremental rendering morpher — only created when the experiment is enabled. */
@@ -176,6 +179,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		@IChatSessionsService private readonly chatSessionsService: IChatSessionsService,
 		@IChatImageCarouselService private readonly chatImageCarouselService: IChatImageCarouselService,
 		@IOpenerService private readonly openerService: IOpenerService,
+		@IChatRepetitionWarningService private readonly repetitionWarningService: IChatRepetitionWarningService,
 	) {
 		super();
 
@@ -587,7 +591,25 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			dispose(reusableHtmlPreviewRefs.values());
 			dispose(reusableNativeComponentsRefs.values());
 			this._onDidChangeCodeblocks.fire();
+			// Feed the raw markdown text (the same input the model-level
+			// detector uses) so detection is not shrunk by formatting that is
+			// stripped during rendering. The monitor maps the found tail onto
+			// the rendered DOM for highlighting.
+			this._repetitionMonitor?.setRawText(this.markdown.content.value);
+			this._repetitionMonitor?.reapply();
 		};
+
+		// Create the repetition monitor BEFORE the initial render so that the
+		// reapply() call at the end of renderMarkdown() already runs detection
+		// on the first render. Only for actively streaming responses.
+		const repetitionMonitorEnabled = configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorEnabled);
+		const minLength = configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
+		const isResponse = isResponseVM(element);
+		if (isResponse && repetitionMonitorEnabled && !element.isComplete) {
+			const monitor = new ChatRepetitionMonitor(this.domNode, minLength);
+			this._repetitionMonitor = this._register(monitor);
+			this._register(monitor.onDidChangeDetection(length => this.repetitionWarningService.setLength(monitor, length, element.sessionResource)));
+		}
 
 		// Always render immediately
 		this.renderMarkdown();
@@ -603,6 +625,9 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	override dispose(): void {
 		super.dispose();
 
+		if (this._repetitionMonitor) {
+			this.repetitionWarningService.remove(this._repetitionMonitor);
+		}
 		dispose(this.allRefs);
 		this.allRefs.length = 0;
 		this.nativeComponentsRefs.clear();

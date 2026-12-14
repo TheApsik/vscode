@@ -2037,6 +2037,11 @@ export interface IChatDetail {
 	 * Only populated in the sessions/agents window context.
 	 */
 	workingDirectory?: URI;
+	/**
+	 * The parent session resource (subagent sessions only).
+	 * Persisted so the parent link survives window reload.
+	 */
+	parentSessionResource?: URI;
 }
 
 export interface IChatSendRequestResponseState {

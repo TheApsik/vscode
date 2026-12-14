@@ -117,11 +117,20 @@ function initLoadFn(opts) {
 	const baseUrl = pathToFileURL(path.join(__dirname, `../../../${outdir}/`));
 	globalThis._VSCODE_FILE_ROOT = baseUrl.href;
 
+	// Use HTTP for module imports when the main process provides a module HTTP server base URL.
+	// Chromium's file:// connection pool is limited (~50 concurrent connections),
+	// which causes "Failed to fetch dynamically imported module" errors when a
+	// module has many direct imports. HTTP has a much higher connection limit.
+	const moduleHttpBaseUrl = globalThis._VSCODE_MODULE_HTTP_BASE_URL;
+	const moduleBaseUrl = moduleHttpBaseUrl
+		? new URL(`${outdir}/`, moduleHttpBaseUrl)
+		: baseUrl;
+
 	// set loader
 	function importModules(modules) {
 		const moduleArray = Array.isArray(modules) ? modules : [modules];
 		const tasks = moduleArray.map(mod => {
-			const url = new URL(`./${mod}.js`, baseUrl).href;
+			const url = new URL(`./${mod}.js`, moduleBaseUrl).href;
 			return import(url).catch(err => {
 				console.log(mod, url);
 				console.log(err);

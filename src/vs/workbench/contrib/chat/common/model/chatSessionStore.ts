@@ -843,6 +843,12 @@ export interface IChatSessionEntryMetadata {
 	workingDirectory?: string;
 
 	/**
+	 * The parent session resource URI string (subagent sessions only).
+	 * Persisted so the parent link survives window reload.
+	 */
+	parentSessionResource?: string;
+
+	/**
 	 * This only exists because the migrated data from the storage service had empty sessions persisted, and it's impossible to know which ones are
 	 * currently in use. Now, `clearSession` deletes empty sessions, so old ones shouldn't take up space in the store anymore, but we still need to
 	 * filter the old ones out of history.
@@ -938,6 +944,7 @@ function getSessionMetadataSync(session: ChatModel, previousStats: IChatSessionS
 		permissionLevel: session.inputModel.state.get()?.permissionLevel,
 		inputState,
 		workingDirectory: session.workingDirectory?.toString(),
+		parentSessionResource: session.parentSessionResource?.toString(),
 		stats: session.editingSession?.state.get() === ChatEditingSessionState.Initial ? previousStats : getStatsForSession(session),
 	};
 }

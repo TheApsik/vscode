@@ -216,6 +216,7 @@ export const storageSchema = Adapt.object<IChatModel, ISerializableChatData>({
 	repoData: Adapt.v(m => m.repoData, objectsEqual),
 	pendingRequests: Adapt.t(m => m.getPendingRequests(), Adapt.array(pendingRequestSchema)),
 	workingDirectory: Adapt.v(m => m.workingDirectory?.toString()),
+	parentSessionResource: Adapt.v(m => m.parentSessionResource?.toString()),
 	sessionCostInfo: Adapt.v(m => m.sessionCostInfo, objectsEqual),
 });
 

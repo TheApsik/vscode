@@ -16,6 +16,7 @@ import { ConfirmationTool, ConfirmationToolData, ConfirmationToolWithOptionsData
 import { EditTool, EditToolData } from './editFileTool.js';
 import { createManageTodoListToolData, ManageTodoListTool } from './manageTodoListTool.js';
 import { ReviewPlanTool, ReviewPlanToolData } from './reviewPlanTool.js';
+import { ResumeSubagentTool } from './resumeSubagentTool.js';
 import { RunSubagentTool } from './runSubagentTool.js';
 import { SetArtifactsTool, SetArtifactsToolData } from './setArtifactsTool.js';
 import { SetArtifactRulesTool, SetArtifactRulesToolData } from './setArtifactRulesTool.js';
@@ -111,7 +112,25 @@ export class BuiltinToolsContribution extends Disposable implements IWorkbenchCo
 			}
 		});
 
-
+		const resumeSubagentTool = this._register(instantiationService.createInstance(ResumeSubagentTool));
+		let resumeSubagentRegistration: IDisposable | undefined;
+		let resumeToolSetRegistration: IDisposable | undefined;
+		const registerResumeSubagentTool = () => {
+			resumeSubagentRegistration?.dispose();
+			resumeToolSetRegistration?.dispose();
+			toolsService.flushToolUpdates();
+			const resumeSubagentToolData = resumeSubagentTool.getToolData();
+			resumeSubagentRegistration = toolsService.registerTool(resumeSubagentToolData, resumeSubagentTool);
+			resumeToolSetRegistration = toolsService.agentToolSet.addTool(resumeSubagentToolData);
+		};
+		registerResumeSubagentTool();
+		this._register(resumeSubagentTool.onDidUpdateToolData(registerResumeSubagentTool));
+		this._register({
+			dispose: () => {
+				resumeSubagentRegistration?.dispose();
+				resumeToolSetRegistration?.dispose();
+			}
+		});
 	}
 }
 
