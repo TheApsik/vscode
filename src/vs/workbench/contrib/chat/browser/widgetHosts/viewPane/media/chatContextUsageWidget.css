@@ -18,8 +18,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 14px;
-	height: 14px;
+	width: 20px;
+	height: 20px;
 	flex-shrink: 0;
 }
 
@@ -69,7 +69,8 @@
 	stroke: var(--vscode-editorError-foreground);
 }
 
-.chat-context-usage-widget .percentage-label {
+.chat-context-usage-widget .percentage-label,
+.chat-context-usage-widget .token-count-label {
 	font-size: 11px;
 	line-height: 1;
 	color: var(--vscode-descriptionForeground);
@@ -81,7 +82,9 @@
 }
 
 .chat-context-usage-widget:hover .percentage-label,
-.chat-context-usage-widget:focus .percentage-label {
-	max-width: 4em;
+.chat-context-usage-widget:focus .percentage-label,
+.chat-context-usage-widget:hover .token-count-label,
+.chat-context-usage-widget:focus .token-count-label {
+	max-width: 8em;
 	opacity: 1;
 }

@@ -63,4 +63,42 @@ suite('ChatContextUsageDetails', () => {
 		observable.set(data({ percentage: 15 }), undefined);
 		assert.strictEqual(tokenText(details), '15%');
 	});
+
+	test('renders the usage bar as one color-coded segment per breakdown part', () => {
+		const { details } = createDetails(data({
+			percentage: 50,
+			promptTokenDetails: [
+				{ category: 'System', label: 'System prompt', percentageOfPrompt: 20 },
+				{ category: 'System', label: 'Tool Definitions', percentageOfPrompt: 40 },
+				{ category: 'User Context', label: 'Tool Results', percentageOfPrompt: 20 },
+			],
+		}));
+
+		const segments = Array.from(details.domNode.querySelectorAll('.usage-segments .quota-bit.usage-segment')) as HTMLElement[];
+		assert.strictEqual(segments.length, 3);
+		// Segments scale to fill the usage bar (50% wide), each taking its share of the prompt.
+		assert.deepStrictEqual(segments.map(s => s.style.width), ['40%', '80%', '40%']);
+		assert.deepStrictEqual(segments.map(s => s.style.backgroundColor), [
+			'var(--vscode-charts-blue)',
+			'var(--vscode-charts-orange)',
+			'var(--vscode-charts-green)',
+		]);
+
+		// Each breakdown row shows a swatch matching its bar segment color.
+		const swatches = Array.from(details.domNode.querySelectorAll('.token-detail-label .usage-color-swatch')) as HTMLElement[];
+		assert.deepStrictEqual(swatches.map(s => s.style.backgroundColor), [
+			'var(--vscode-charts-blue)',
+			'var(--vscode-charts-orange)',
+			'var(--vscode-charts-green)',
+		]);
+	});
+
+	test('falls back to a single default fill when there is no breakdown', () => {
+		const { details } = createDetails(data({ percentage: 50 }));
+
+		const container = details.domNode.querySelector('.usage-segments') as HTMLElement;
+		const fill = container.querySelector('.quota-bit.usage-fill') as HTMLElement;
+		assert.strictEqual(container.style.width, '50%');
+		assert.strictEqual(fill.style.width, '');
+	});
 });

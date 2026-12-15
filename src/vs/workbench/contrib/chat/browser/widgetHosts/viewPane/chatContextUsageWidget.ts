@@ -134,6 +134,7 @@ export class ChatContextUsageWidget extends Disposable {
 
 	private readonly progressIndicator: CircularProgressIndicator;
 	private readonly percentageLabel: HTMLElement;
+	private readonly tokenCountLabel: HTMLElement;
 
 	private readonly _isVisible = observableValue<boolean>(this, false);
 	get isVisible(): IObservable<boolean> { return this._isVisible; }
@@ -190,6 +191,11 @@ export class ChatContextUsageWidget extends Disposable {
 		const iconContainer = this.domNode.appendChild($('.icon-container'));
 		this.progressIndicator = new CircularProgressIndicator();
 		iconContainer.appendChild(this.progressIndicator.domNode);
+
+		// Simple hover showing the generated token counts at a glance. The full
+		// breakdown is shown in the sticky details hover (click / Space / Enter).
+		this.tokenCountLabel = this.domNode.appendChild($('.token-count-label'));
+		this.tokenCountLabel.textContent = localize('tokenCountLabel', "{0} tokens", 0);
 
 		// Percentage label (visible on hover/focus)
 		this.percentageLabel = this.domNode.appendChild($('.percentage-label'));
@@ -455,6 +461,9 @@ export class ChatContextUsageWidget extends Disposable {
 		// Pie chart shows actual usage percentage only
 		this.progressIndicator.setProgress(data.percentage);
 
+		// Token count shown on plain hover: how many tokens are in context now
+		this.tokenCountLabel.textContent = localize('tokenCountLabel', "{0} tokens", ChatContextUsageDetails.formatTokenCount(data.usedTokens, 0));
+
 		// Update percentage label and aria-label (clamp display to 100)
 		const roundedPercentage = Math.min(100, Math.round(data.percentage));
 		this.percentageLabel.textContent = `${roundedPercentage}%`;
@@ -485,6 +494,8 @@ export class ChatContextUsageWidget extends Disposable {
 			this.domNode.style.display = 'none';
 			this._isVisible.set(false, undefined);
 			this._onDidChangeVisibility.fire();
+			// Dismiss any details hover that still shows the previous session's data.
+			this.hoverService.hideHover();
 		}
 	}
 }

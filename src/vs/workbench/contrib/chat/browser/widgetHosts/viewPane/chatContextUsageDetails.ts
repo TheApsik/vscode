@@ -21,6 +21,20 @@ const $ = dom.$;
 
 const COMPACT_AGENT_HOST_CONVERSATION_ACTION_ID = 'workbench.action.chat.compactAgentHostConversation';
 
+/**
+ * Chart palette used to color-code the parts of the context window (tool
+ * definitions, tool results, messages, ...). Colors are assigned per
+ * breakdown label and stay stable across re-renders.
+ */
+const USAGE_SEGMENT_COLORS = [
+	'--vscode-charts-blue',
+	'--vscode-charts-orange',
+	'--vscode-charts-green',
+	'--vscode-charts-purple',
+	'--vscode-charts-yellow',
+	'--vscode-charts-red',
+] as const;
+
 export interface IChatContextUsagePromptTokenDetail {
 	category: string;
 	label: string;
@@ -50,12 +64,19 @@ export class ChatContextUsageDetails extends Disposable {
 	private readonly quotaItem: HTMLElement;
 	private readonly percentageLabel: HTMLElement;
 	private readonly tokenCountLabel: HTMLElement;
-	private readonly progressFill: HTMLElement;
+	private readonly usageSegmentsContainer: HTMLElement;
 	private readonly outputBufferFill: HTMLElement;
 	private readonly outputBufferLegend: HTMLElement;
 	private readonly tokenDetailsContainer: HTMLElement;
 	private readonly warningMessage: HTMLElement;
 	private readonly actionsSection: HTMLElement;
+
+	/**
+	 * Maps each breakdown label to its palette color. Colors are assigned on
+	 * first sight of a label and kept stable so a part of the context keeps
+	 * the same color across re-renders and while the breakdown changes.
+	 */
+	private readonly _usageLabelColors = new Map<string, number>();
 
 	constructor(
 		private _chatWidget: IChatWidget | undefined,
@@ -92,9 +113,11 @@ export class ChatContextUsageDetails extends Disposable {
 		this.tokenCountLabel = quotaLabel.appendChild($('span'));
 		this.percentageLabel = quotaLabel.appendChild($('span.quota-value'));
 
-		// Progress bar
+		// Progress bar. The usage part is rendered as one color-coded segment
+		// per context breakdown part (tool definitions, tool results,
+		// messages, ...) inside `usageSegmentsContainer`.
 		const progressBar = this.quotaItem.appendChild($('.quota-bar'));
-		this.progressFill = progressBar.appendChild($('.quota-bit'));
+		this.usageSegmentsContainer = progressBar.appendChild($('.quota-bit.usage-segments'));
 		this.outputBufferFill = progressBar.appendChild($('.quota-bit.output-buffer'));
 
 		// Output buffer legend (shown only when outputBuffer is provided)
@@ -133,9 +156,13 @@ export class ChatContextUsageDetails extends Disposable {
 
 		this._register(autorun(reader => {
 			const data = this._dataObservable.read(reader);
-			// Re-render when the usage data changes; keep the last-rendered DOM when data becomes undefined.
+			// Re-render when the usage data changes; clear the UI when data becomes
+			// undefined (e.g. after switching to a session without usage data)
+			// instead of keeping stale values from the previous session.
 			if (data) {
 				this._render(data);
+			} else {
+				this._clear();
 			}
 		}));
 	}
@@ -162,6 +189,25 @@ export class ChatContextUsageDetails extends Disposable {
 		});
 	}
 
+	/**
+	 * Resets the widget to its initial state when there is no usage data to
+	 * show, e.g. after switching to a session that has no context usage.
+	 */
+	private _clear(): void {
+		this.sessionCostSection.style.display = 'none';
+		this.tokenCountLabel.textContent = '';
+		this.percentageLabel.textContent = '';
+		this.usageSegmentsContainer.style.width = '0%';
+		dom.clearNode(this.usageSegmentsContainer);
+		this.outputBufferFill.style.width = '0';
+		this.outputBufferFill.style.display = 'none';
+		this.outputBufferLegend.style.display = 'none';
+		this.tokenDetailsContainer.style.display = 'none';
+		dom.clearNode(this.tokenDetailsContainer);
+		this.warningMessage.style.display = 'none';
+		this.quotaItem.classList.remove('warning', 'error');
+	}
+
 	private _render(data: IChatContextUsageData): void {
 		const { percentage, usedTokens, totalContextWindow, outputBufferPercentage, promptTokenDetails, sessionCost } = data;
 
@@ -177,14 +223,16 @@ export class ChatContextUsageDetails extends Disposable {
 		this.tokenCountLabel.textContent = localize(
 			'tokenCount',
 			"{0} / {1} tokens",
-			this.formatTokenCount(usedTokens, 1),
-			this.formatTokenCount(totalContextWindow, 0)
+			ChatContextUsageDetails.formatTokenCount(usedTokens, 1),
+			ChatContextUsageDetails.formatTokenCount(totalContextWindow, 0)
 		);
 		this.percentageLabel.textContent = localize('quotaDisplay', "{0}%", Math.min(100, percentage).toFixed(0));
 
-		// Progress bar: actual usage fill + remaining reserved output fill
+		// Progress bar: actual usage fill + remaining reserved output fill.
+		// The usage fill is rendered as one color-coded segment per context
+		// breakdown part (tool definitions, tool results, messages, ...).
 		const usageBarWidth = Math.max(0, Math.min(100, percentage));
-		this.progressFill.style.width = `${usageBarWidth}%`;
+		this.renderUsageSegments(usageBarWidth, promptTokenDetails);
 
 		if (outputBufferPercentage !== undefined && outputBufferPercentage > 0) {
 			// Clamp so the reserve never overflows the bar
@@ -212,7 +260,11 @@ export class ChatContextUsageDetails extends Disposable {
 		this.warningMessage.style.display = percentage >= 75 ? '' : 'none';
 	}
 
-	private formatTokenCount(count: number, decimals: number): string {
+	/**
+	 * Formats a token count with K/M abbreviations.
+	 * @internal - exported for testing
+	 */
+	static formatTokenCount(count: number, decimals: number): string {
 		// Use M when count is >= 1M, or when K representation would round to 1000K
 		const mThreshold = 1000000 - 500 * Math.pow(10, -decimals);
 
@@ -222,6 +274,60 @@ export class ChatContextUsageDetails extends Disposable {
 			return `${(count / 1000).toFixed(decimals)}K`;
 		}
 		return count.toString();
+	}
+
+	/**
+	 * Returns the palette color for a breakdown label, assigning it on first
+	 * sight. Colors stay stable across re-renders so each part of the context
+	 * keeps the same color in the usage bar and in the breakdown list.
+	 */
+	private getUsageLabelColor(label: string): string {
+		let colorIndex = this._usageLabelColors.get(label);
+		if (colorIndex === undefined) {
+			colorIndex = this._usageLabelColors.size;
+			this._usageLabelColors.set(label, colorIndex);
+		}
+		return USAGE_SEGMENT_COLORS[colorIndex % USAGE_SEGMENT_COLORS.length];
+	}
+
+	/**
+	 * Renders the usage part of the quota bar as one color-coded segment per
+	 * breakdown part. Each segment is sized as a share of the total usage and
+	 * colored to match the swatch shown next to the part in the breakdown list
+	 * below. Without a breakdown the whole fill keeps the default usage color.
+	 */
+	private renderUsageSegments(usageBarWidth: number, details: readonly IChatContextUsagePromptTokenDetail[] | undefined): void {
+		dom.clearNode(this.usageSegmentsContainer);
+
+		if (!details || details.length === 0) {
+			// No breakdown: keep a single fill in the default usage color.
+			this.usageSegmentsContainer.style.width = `${usageBarWidth}%`;
+			this.usageSegmentsContainer.appendChild($('.quota-bit.usage-fill'));
+			return;
+		}
+
+		// Each breakdown part is a percentage of the prompt. The segments are
+		// laid out inside the usage fill, so size the container to the used
+		// portion of the window and scale the parts to fill it.
+		this.usageSegmentsContainer.style.width = `${usageBarWidth}%`;
+		const totalPromptPercentage = details.reduce((sum, detail) => sum + detail.percentageOfPrompt, 0);
+		const scale = totalPromptPercentage > 0 ? 100 / totalPromptPercentage : 0;
+
+		for (const detail of details) {
+			const segment = this.usageSegmentsContainer.appendChild($('.quota-bit.usage-segment'));
+			segment.style.width = `${Math.max(0, detail.percentageOfPrompt * scale)}%`;
+			segment.style.backgroundColor = `var(${this.getUsageLabelColor(detail.label)})`;
+		}
+	}
+
+	/**
+	 * Renders the color swatch shown next to a breakdown label, matching the
+	 * segment color used in the usage bar.
+	 */
+	private createUsageColorSwatch(label: string): HTMLElement {
+		const swatch = dom.$('span.usage-color-swatch');
+		swatch.style.backgroundColor = `var(${this.getUsageLabelColor(label)})`;
+		return swatch;
 	}
 
 	private renderTokenDetails(details: readonly IChatContextUsagePromptTokenDetail[] | undefined, contextWindowPercentage: number): void {
@@ -277,7 +383,9 @@ export class ChatContextUsageDetails extends Disposable {
 				const itemRow = categorySection.appendChild($('.token-detail-item'));
 
 				const itemLabel = itemRow.appendChild($('.token-detail-label'));
-				itemLabel.textContent = item.label;
+				itemLabel.appendChild(this.createUsageColorSwatch(item.label));
+				const itemText = itemLabel.appendChild($('span'));
+				itemText.textContent = item.label;
 
 				// Calculate percentage relative to context window
 				// E.g., if context window is at 10% and item uses 10% of prompt, show 1%

@@ -82,6 +82,23 @@
 	transition: width 0.3s ease;
 }
 
+/* Container holding the color-coded usage segments. Each segment is one part
+ * of the context (tool definitions, tool results, messages, ...) and is
+ * colored to match the swatch shown in the breakdown list below. */
+.chat-context-usage-details .quota-indicator .quota-bar .quota-bit.usage-segments {
+	display: flex;
+	border-radius: 4px 0 0 4px;
+	overflow: hidden;
+}
+
+.chat-context-usage-details .quota-indicator .quota-bar .quota-bit.usage-segments .quota-bit.usage-segment {
+	border-radius: 0;
+}
+
+.chat-context-usage-details .quota-indicator .quota-bar .quota-bit.usage-segments .quota-bit.usage-fill {
+	border-radius: 0;
+}
+
 .chat-context-usage-details .quota-indicator .quota-bar .quota-bit.output-buffer {
 	background: repeating-linear-gradient(
 		-45deg,
@@ -213,7 +230,18 @@
 }
 
 .chat-context-usage-details .token-detail-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	color: var(--vscode-foreground);
+}
+
+/* Color swatch mapping a breakdown part to its usage-bar segment color */
+.chat-context-usage-details .token-detail-label .usage-color-swatch {
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	flex-shrink: 0;
 }
 
 .chat-context-usage-details .token-detail-value {
