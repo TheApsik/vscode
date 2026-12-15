@@ -355,7 +355,7 @@ function getChangesPillChangesetId(session: ISession | undefined, chat: IChat | 
 
 /**
  * The row's rendered height, reserved below the transcript by its host because
- * the row floats over it. Derived from the row's `2px`/`4px` padding here plus a
+ * the row floats over it. Derived from the row's `2px` vertical padding here plus a
  * 22px `.monaco-text-button.small` pill; keep in sync if either changes.
  */
 export const SESSION_CHAT_INPUT_TOOLBAR_HEIGHT = CHAT_INPUT_PILLS_ROW_HEIGHT;

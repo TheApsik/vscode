@@ -19,6 +19,7 @@ import { ChatConfiguration } from '../../../../common/constants.js';
 import { IChatRendererContent, isResponseVM } from '../../../../common/model/chatViewModel.js';
 import { IChatTodoListService } from '../../../../common/tools/chatTodoListService.js';
 import { isToolResultInputOutputDetails, isToolResultOutputDetails, ToolInvocationPresentation } from '../../../../common/tools/languageModelToolsService.js';
+import { IChatRepetitionWarningService } from '../../../chatRepetitionWarningService.js';
 import { ChatTreeItem, IChatCodeBlockInfo, IChatWidgetService } from '../../../chat.js';
 import { getCompactCodicon } from '../../../chatIcons.js';
 import { EditorPool } from '../chatContentCodePools.js';
@@ -135,8 +136,23 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		@IChatTodoListService private readonly chatTodoListService: IChatTodoListService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IChatWidgetService private readonly chatWidgetService: IChatWidgetService,
+		@IChatRepetitionWarningService private readonly repetitionWarningService: IChatRepetitionWarningService,
 	) {
 		super();
+
+		// When the session's response is detected to be repeating, mark the tool
+		// invocation with a red border so the looping call stands out.
+		const updateRepetitionIndicator = () => {
+			const repeating = isResponseVM(context.element)
+				&& !context.element.isComplete
+				&& this.repetitionWarningService.isSessionRepeating(context.element.sessionResource);
+			this.domNode.classList.toggle('chat-tool-invocation-repeating', repeating);
+		};
+		this._register(this.repetitionWarningService.onDidChange(() => {
+			updateRepetitionIndicator();
+			this._onDidChangeHeight.fire();
+		}));
+		queueMicrotask(() => updateRepetitionIndicator());
 
 		this.renderedSessionTargetResultPill = shouldRenderSessionTargetResultPill(
 			toolInvocation.toolSpecificData?.kind,

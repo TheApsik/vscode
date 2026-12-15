@@ -223,6 +223,8 @@ export enum ChatConfiguration {
 	IncrementalRenderingBuffering = 'chat.experimental.incrementalRendering.buffering',
 	RepetitionMonitorEnabled = 'chat.experimental.repetitionMonitor.enabled',
 	RepetitionMonitorWarningThreshold = 'chat.experimental.repetitionMonitor.warningThreshold',
+	RepetitionMonitorToolRepetitionWindow = 'chat.experimental.repetitionMonitor.toolRepetitionWindow',
+	RepetitionMonitorToolRepetitionThreshold = 'chat.experimental.repetitionMonitor.toolRepetitionThreshold',
 	RepetitionMonitorAutoRecovery = 'chat.experimental.repetitionMonitor.autoRecovery',
 	ExperimentalStickyScrollEnabled = 'chat.experimental.stickyScroll.enabled',
 	RichLinks = 'chat.experimental.richLinks.enabled',

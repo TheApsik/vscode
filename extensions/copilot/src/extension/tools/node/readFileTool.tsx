@@ -135,6 +135,90 @@ type ReadAdjustmentsByEndLine = Map<number, ReadAdjustmentsForEndLine>;
 type ReadAdjustmentsByFile = Map<string, ReadAdjustmentsByEndLine>;
 type ReadAdjustmentsBySession = Map<string, ReadAdjustmentsByFile>;
 
+/**
+ * Tracks the line ranges already read by the agent within a chat session, so that
+ * repeated reads of overlapping line ranges can be annotated in the tool invocation UI.
+ * Only successful reads are recorded, and only for a bounded number of sessions.
+ */
+class SessionReadRanges {
+	private static readonly MAX_SESSIONS = 20;
+	private static readonly MAX_RANGES_PER_FILE = 100;
+
+	private readonly rangesBySession: Map<string, Map<string, [number, number][]>> = new Map();
+
+	record(sessionResource: vscode.Uri, uri: URI, startLine: number, endLine: number): void {
+		const sessionKey = sessionResource.toString();
+		let rangesByFile = this.rangesBySession.get(sessionKey);
+		if (rangesByFile === undefined) {
+			if (this.rangesBySession.size >= SessionReadRanges.MAX_SESSIONS) {
+				const oldestKey = this.rangesBySession.keys().next().value;
+				if (oldestKey !== undefined) {
+					this.rangesBySession.delete(oldestKey);
+				}
+			}
+			rangesByFile = new Map();
+			this.rangesBySession.set(sessionKey, rangesByFile);
+		}
+
+		const fileKey = uri.toString();
+		let ranges = rangesByFile.get(fileKey);
+		if (ranges === undefined) {
+			ranges = [];
+			rangesByFile.set(fileKey, ranges);
+		}
+
+		// Merge the new range with any overlapping or adjacent existing ranges
+		const merged: [number, number][] = [];
+		let curStart = startLine;
+		let curEnd = endLine;
+
+		for (const [rs, re] of ranges) {
+			if (rs <= curEnd + 1 && startLine <= re + 1) {
+				// Ranges overlap or are adjacent — extend the current range
+				curStart = Math.min(curStart, rs);
+				curEnd = Math.max(curEnd, re);
+			} else {
+				merged.push([rs, re]);
+			}
+		}
+		merged.push([curStart, curEnd]);
+
+		// Re-sort by start line and enforce the cap
+		merged.sort((a, b) => a[0] - b[0]);
+		while (merged.length > SessionReadRanges.MAX_RANGES_PER_FILE) {
+			merged.shift();
+		}
+
+		rangesByFile.set(fileKey, merged);
+	}
+
+	/**
+	 * Returns the portions of the provided range that were already read in this session,
+	 * intersecting each previously-read range with [startLine, endLine].
+	 * For example, if lines 1-50 were read and the request is for lines 30-60,
+	 * this returns [[30, 50]] — only the actually-overlapping portion.
+	 */
+	getOverlappingRanges(sessionResource: vscode.Uri, uri: URI, startLine: number, endLine: number): [number, number][] | undefined {
+		const ranges = this.rangesBySession.get(sessionResource.toString())?.get(uri.toString());
+		if (ranges === undefined) {
+			return undefined;
+		}
+		const overlapping: [number, number][] = [];
+		for (const [rs, re] of ranges) {
+			const overlapStart = Math.max(rs, startLine);
+			const overlapEnd = Math.min(re, endLine);
+			if (overlapStart <= overlapEnd) {
+				overlapping.push([overlapStart, overlapEnd]);
+			}
+		}
+		return overlapping.length > 0 ? overlapping : undefined;
+	}
+
+	clearSession(sessionResource: vscode.Uri): void {
+		this.rangesBySession.delete(sessionResource.toString());
+	}
+}
+
 class ReadAdjustmentCache {
 	private readonly adjustmentsBySession: ReadAdjustmentsBySession = new Map();
 
@@ -220,6 +304,7 @@ export class ReadFileTool extends Disposable implements ICopilotTool<ReadFilePar
 	public static readonly nonDeferred = true;
 	private _promptContext: IBuildPromptContext | undefined;
 	private readonly readAdjustmentCache = new ReadAdjustmentCache();
+	private readonly sessionReadRanges = new SessionReadRanges();
 
 	constructor(
 		@IWorkspaceService private readonly workspaceService: IWorkspaceService,
@@ -359,6 +444,13 @@ export class ReadFileTool extends Disposable implements ICopilotTool<ReadFilePar
 			}
 
 			void this.sendReadFileTelemetry('success', options, ranges, uri, documentSnapshot);
+
+			// Record the successfully read lines for this session, so subsequent
+			// reads of overlapping ranges can be annotated in the tool invocation UI.
+			if (options.chatSessionResource !== undefined) {
+				this.sessionReadRanges.record(options.chatSessionResource, uri, ranges.start, ranges.end);
+			}
+
 			const useCodeFences = this.configurationService.getExperimentBasedConfig<boolean>(ConfigKey.TeamInternal.ReadFileCodeFences, this.experimentationService);
 			return new LanguageModelToolResult([
 				new LanguageModelPromptTsxPart(
@@ -498,9 +590,18 @@ export class ReadFileTool extends Disposable implements ICopilotTool<ReadFilePar
 				}
 			}
 		}
+
+		// Annotate the invocation message when this session already read
+		// overlapping lines of this file.
+		const alreadyRead = options.chatSessionResource !== undefined
+			? this.sessionReadRanges.getOverlappingRanges(options.chatSessionResource, uri, start, end)
+			: undefined;
+		const overlapNote = alreadyRead !== undefined
+			? l10n.t` (agent already read this file in this session: lines ${alreadyRead.map(([rs, re]) => `${rs}-${re}`).join(', ')})`
+			: '';
 		return {
-			invocationMessage: new MarkdownString(l10n.t`Reading ${formatUriForFileWidget(readLocation)}, lines ${start} to ${end}`),
-			pastTenseMessage: new MarkdownString(l10n.t`Read ${formatUriForFileWidget(readLocation)}, lines ${start} to ${end}`),
+			invocationMessage: new MarkdownString(l10n.t`Reading ${formatUriForFileWidget(readLocation)}, lines ${start} to ${end}${overlapNote}`),
+			pastTenseMessage: new MarkdownString(l10n.t`Read ${formatUriForFileWidget(readLocation)}, lines ${start} to ${end}${overlapNote}`),
 		};
 	}
 

@@ -9,9 +9,9 @@ import { ServicesAccessor } from '../../../../editor/browser/editorExtensions.js
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IChatService } from '../common/chatService/chatService.js';
+import { ChatRequestSender } from '../common/model/chatModel.js';
 import { IChatAcceptInputOptions, IChatWidgetService } from './chat.js';
 import { CHAT_CATEGORY } from './actions/chatActions.js';
-import { IChatRepetitionWarningService } from './chatRepetitionWarningService.js';
 
 /**
  * Short nudge messages used by the "Try to recovery" action. When a response is
@@ -94,19 +94,17 @@ export class ChatRepetitionWarningRecoverAction extends Action2 {
 			logService.warn('ChatRepetitionWarningRecoverAction: no widget found for session', sessionResource.toString());
 			return;
 		}
-		const warningService = accessor.get(IChatRepetitionWarningService);
 
 		// Use the exact same mechanism as the widget's "Stop and Send" button:
 		// hand the recovery message to the widget with cancelCurrentRequest set.
 		// The widget cancels the in-progress request and sends the message through
 		// its normal, well-tested path (which handles the provider teardown
 		// correctly), so this does not hit "Language model unavailable".
+		// The request is tagged as tool-sent so the renderer highlights it with a
+		// yellow border and marks it as sent by a tool, not by the user.
 		const message = pickRecoveryMessage();
-		const options: IChatAcceptInputOptions = { cancelCurrentRequest: true };
+		const options: IChatAcceptInputOptions = { cancelCurrentRequest: true, whoSend: ChatRequestSender.Tool };
 		await widget.acceptInput(message, options);
-		// Mark the message so the renderer can highlight it with a yellow border,
-		// making it visible that the model was nudged to continue.
-		warningService.markRecoveryMessage(sessionResource, message);
 		logService.info('ChatRepetitionWarningRecoverAction: sent recovery message for session', sessionResource.toString());
 	}
 }

@@ -185,8 +185,6 @@ suite('ChatThinkingContentPart', () => {
 			setLength: () => { },
 			remove: () => { },
 			isSessionRepeating: () => false,
-			markRecoveryMessage: () => { },
-			isRecoveryMessage: () => false,
 		});
 	});
 

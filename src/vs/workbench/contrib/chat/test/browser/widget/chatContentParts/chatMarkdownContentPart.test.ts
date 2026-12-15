@@ -287,8 +287,6 @@ suite('ChatMarkdownContentPart', () => {
 			setLength: () => { },
 			remove: () => { },
 			isSessionRepeating: () => false,
-			markRecoveryMessage: () => { },
-			isRecoveryMessage: () => false,
 		});
 
 		// Stub view descriptor service

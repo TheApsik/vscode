@@ -950,6 +950,24 @@ export class DeleteAgentSessionAction extends BaseAgentSessionAction {
 		});
 	}
 
+	/**
+	 * Recursively collects a session and all of its subagent children so that
+	 * deleting a session also removes every subagent nested under it (at any depth).
+	 */
+	private collectSessionWithDescendants(session: IAgentSession, collected: Set<URI> = new Set()): URI[] {
+		if (collected.has(session.resource)) {
+			return [];
+		}
+		collected.add(session.resource);
+		const descendants: URI[] = [session.resource];
+		if (session.children) {
+			for (const child of session.children) {
+				descendants.push(...this.collectSessionWithDescendants(child, collected));
+			}
+		}
+		return descendants;
+	}
+
 	async runWithSessions(sessions: IAgentSession[], accessor: ServicesAccessor): Promise<void> {
 		if (sessions.length === 0) {
 			return;
@@ -961,10 +979,27 @@ export class DeleteAgentSessionAction extends BaseAgentSessionAction {
 		const widgetService = accessor.get(IChatWidgetService);
 		const commandService = accessor.get(ICommandService);
 
+		// Expand each selected session to include all of its subagent children
+		// (at any nesting depth), so deleting a parent also deletes its subagents.
+		const allSessions: IAgentSession[] = [];
+		const sessionResources = new Set<URI>();
+		for (const session of sessions) {
+			const resources = this.collectSessionWithDescendants(session);
+			for (const resource of resources) {
+				if (!sessionResources.has(resource)) {
+					sessionResources.add(resource);
+					const resolved = accessor.get(IAgentSessionsService).getSession(resource);
+					if (resolved) {
+						allSessions.push(resolved);
+					}
+				}
+			}
+		}
+
 		const confirmed = await dialogService.confirm({
-			message: sessions.length === 1
+			message: allSessions.length === 1
 				? localize('deleteSession.confirm', "Are you sure you want to delete this chat session?")
-				: localize('deleteSessions.confirm', "Are you sure you want to delete {0} chat sessions?", sessions.length),
+				: localize('deleteSessions.confirm', "Are you sure you want to delete {0} chat sessions?", allSessions.length),
 			detail: localize('deleteSession.detail', "This action cannot be undone."),
 			primaryButton: localize('deleteSession.delete', "Delete")
 		});
@@ -975,7 +1010,7 @@ export class DeleteAgentSessionAction extends BaseAgentSessionAction {
 
 		const deletedSessionIds: string[] = [];
 
-		for (const session of sessions) {
+		for (const session of allSessions) {
 			if (isLocalAgentSessionItem(session)) {
 				// Clear chat widget before deletion: local sessions are stored in-process and removal cannot fail.
 				await widgetService.getWidgetBySessionResource(session.resource)?.clear();

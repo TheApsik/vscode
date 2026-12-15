@@ -287,7 +287,16 @@
 	border-radius: 6px;
 }
 
-.interactive-item-container .value.has-recovery-indicator > .rendered-markdown {
+/* Tool invocation that is part of a detected repetition loop is framed in red. */
+.chat-tool-invocation-part.chat-tool-invocation-repeating {
+	border: 1px solid var(--vscode-editorError-foreground);
+	border-radius: 6px;
+}
+
+/* A request sent by an internal tool (e.g. the repetition warning recovery
+   action) is highlighted so the user can see the model was nudged to
+   continue. The border wraps only the message content, not the whole row. */
+.interactive-item-container.tool-sent-request .value > .chat-markdown-part {
 	outline: 2px solid var(--vscode-editorWarning-foreground);
 	border-radius: var(--vscode-cornerRadius-medium);
 }

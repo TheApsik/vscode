@@ -11,7 +11,6 @@ import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { StorageScope, StorageTarget, IStorageService } from '../../../../platform/storage/common/storage.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
@@ -25,7 +24,7 @@ import { ChatInputNotificationActionKind, ChatInputNotificationSeverity, IChatIn
  * target the repeating response.
  */
 export interface IChatRepetitionWarningState {
-	/** The number of repeated characters detected. */
+	/** The number of repeated characters detected, or the number of repeated tool calls. */
 	readonly length: number;
 	/** The session whose response is repeating. */
 	readonly sessionResource: URI;
@@ -36,6 +35,8 @@ export interface IChatRepetitionWarningState {
 	 * a visible input.
 	 */
 	readonly parentSessionResource?: URI;
+	/** Whether this is a text repetition or a tool call repetition. */
+	readonly repetitionType?: 'text' | 'tool';
 }
 
 /**
@@ -59,9 +60,9 @@ export interface IChatRepetitionWarningService {
 	 * Reports the detected length for a monitor. Passing `undefined` removes
 	 * it. `parentSessionResource` is the parent session of a repeating
 	 * subagent, when known, and is used to pin the warning notification to the
-	 * parent's input.
+	 * parent's input. `repetitionType` distinguishes text from tool repetition.
 	 */
-	setLength(key: object, length: number | undefined, sessionResource: URI, parentSessionResource?: URI): void;
+	setLength(key: object, length: number | undefined, sessionResource: URI, parentSessionResource?: URI, repetitionType?: 'text' | 'tool'): void;
 	/** Removes a monitor's reported length. */
 	remove(key: object): void;
 	/**
@@ -72,17 +73,6 @@ export interface IChatRepetitionWarningService {
 	 * actively-repeating response is marked, not completed/failed ones.
 	 */
 	isSessionRepeating(sessionResource: URI): boolean;
-	/**
-	 * Marks a message as the recovery message sent by the "Try to recovery"
-	 * action, so the renderer can highlight it (yellow border) to make it
-	 * visible that the model was nudged to continue.
-	 */
-	markRecoveryMessage(sessionResource: URI, message: string): void;
-	/**
-	 * Returns `true` when the given message was sent as a recovery message by
-	 * the "Try to recovery" action.
-	 */
-	isRecoveryMessage(sessionResource: URI, message: string): boolean;
 	/**
 	 * Marks a session as having been auto-recovered, so the warning notification
 	 * is not re-shown (and another recovery is not triggered) while the same
@@ -105,54 +95,19 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 	private readonly _onDidChange = this._register(new Emitter<IChatRepetitionWarningState | undefined>());
 	readonly onDidChange = this._onDidChange.event;
 	private _maxDetected: IChatRepetitionWarningState | undefined;
-	/** Messages sent by the "Try to recovery" action, keyed by session resource string. */
-	private readonly _recoveryMessages = new Map<string, Set<string>>();
 	/** Sessions that have been auto-recovered, keyed by session resource string. */
 	private readonly _autoRecovered = new Set<string>();
-	/** Whether the persisted recovery messages have been hydrated from storage. */
-	private _recoveryMessagesLoaded = false;
 
-	constructor(
-		@IStorageService private readonly _storageService: IStorageService,
-	) {
+	constructor() {
 		super();
 	}
 
-	/** Storage key holding the persisted recovery messages, keyed by session resource string. */
-	private static readonly RECOVERY_MESSAGES_STORAGE_KEY = 'chat.repetitionWarning.recoveryMessages';
-
-	private _hydrateRecoveryMessages(): void {
-		if (this._recoveryMessagesLoaded) {
-			return;
-		}
-		this._recoveryMessagesLoaded = true;
-		try {
-			const raw = this._storageService.get(ChatRepetitionWarningService.RECOVERY_MESSAGES_STORAGE_KEY, StorageScope.PROFILE);
-			if (raw) {
-				const parsed = JSON.parse(raw) as Record<string, string[]>;
-				for (const [key, messages] of Object.entries(parsed)) {
-					this._recoveryMessages.set(key, new Set(messages));
-				}
-			}
-		} catch {
-			// Corrupt storage should not prevent the service from working.
-		}
-	}
-
-	private _persistRecoveryMessages(): void {
-		const obj: Record<string, string[]> = {};
-		for (const [key, messages] of this._recoveryMessages) {
-			obj[key] = [...messages];
-		}
-		this._storageService.store(ChatRepetitionWarningService.RECOVERY_MESSAGES_STORAGE_KEY, JSON.stringify(obj), StorageScope.PROFILE, StorageTarget.USER);
-	}
-
-	setLength(key: object, length: number | undefined, sessionResource: URI, parentSessionResource?: URI): void {
+	setLength(key: object, length: number | undefined, sessionResource: URI, parentSessionResource?: URI, repetitionType?: 'text' | 'tool'): void {
 		if (length === undefined) {
 			this.remove(key);
 			return;
 		}
-		this._lengths.set(key, { length, sessionResource, parentSessionResource });
+		this._lengths.set(key, { length, sessionResource, parentSessionResource, repetitionType });
 		this._recomputeMax();
 	}
 
@@ -184,23 +139,6 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 			}
 		}
 		return false;
-	}
-
-	markRecoveryMessage(sessionResource: URI, message: string): void {
-		this._hydrateRecoveryMessages();
-		const key = sessionResource.toString();
-		let messages = this._recoveryMessages.get(key);
-		if (!messages) {
-			messages = new Set();
-			this._recoveryMessages.set(key, messages);
-		}
-		messages.add(message);
-		this._persistRecoveryMessages();
-	}
-
-	isRecoveryMessage(sessionResource: URI, message: string): boolean {
-		this._hydrateRecoveryMessages();
-		return this._recoveryMessages.get(sessionResource.toString())?.has(message) ?? false;
 	}
 
 	markAutoRecovered(sessionResource: URI): void {
@@ -272,8 +210,12 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 	}
 
 	private _update(): void {
-		const threshold = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold) ?? 300;
 		const maxDetected = this._repetitionWarningService.maxDetected;
+		// Tool-call repetition counts occurrences, not characters, so it is gated
+		// on its own threshold rather than the text character threshold.
+		const toolRepetitionThreshold = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorToolRepetitionThreshold) ?? 3;
+		const textThreshold = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold) ?? 300;
+		const threshold = maxDetected?.repetitionType === 'tool' ? toolRepetitionThreshold : textThreshold;
 		if (maxDetected !== undefined && maxDetected.length >= threshold) {
 			// When auto-recovery is enabled, break the loop automatically: stop the
 			// request and send a short nudge, the same as the "Try to recovery"
@@ -307,12 +249,17 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 			const sessionResources = maxDetected.parentSessionResource
 				? [maxDetected.parentSessionResource]
 				: undefined;
-			this._logService.info('ChatRepetitionWarningNotification: showing notification for session', maxDetected.sessionResource.toString(), `(length=${maxDetected.length}, threshold=${threshold})`);
+			const isToolRepetition = maxDetected.repetitionType === 'tool';
+			this._logService.info('ChatRepetitionWarningNotification: showing notification for session', maxDetected.sessionResource.toString(), `(length=${maxDetected.length}, threshold=${threshold}, type=${maxDetected.repetitionType ?? 'text'})`);
 			this._chatInputNotificationService.setNotification({
 				id: ChatRepetitionWarningNotificationContribution.NOTIFICATION_ID,
 				severity: ChatInputNotificationSeverity.Warning,
-				message: localize('chat.repetitionWarning.message', "Repeated text detected in the response."),
-				description: localize('chat.repetitionWarning.description', "The model appears to be repeating itself. The response may be stuck in a loop."),
+				message: isToolRepetition
+					? localize('chat.repetitionWarning.toolMessage', "Repeated tool calls detected in the response.")
+					: localize('chat.repetitionWarning.message', "Repeated text detected in the response."),
+				description: isToolRepetition
+					? localize('chat.repetitionWarning.toolDescription', "The model appears to be calling the same tool repeatedly with identical parameters. This may indicate a loop. You can stop the request or try to recover by sending a corrective message.")
+					: localize('chat.repetitionWarning.description', "The model appears to be repeating itself. The response may be stuck in a loop."),
 				sessionResources,
 				dismissible: true,
 				autoDismissOnMessage: true,
@@ -328,12 +275,6 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 						kind: ChatInputNotificationActionKind.Command,
 						label: localize('chat.repetitionWarning.recover', "Try to recovery"),
 						commandId: ChatRepetitionWarningRecoverAction.ID,
-						// Target the parent session (when a subagent is repeating) so the
-						// recovery message is sent where the user actually is, matching
-						// the widget's "Stop and Send" button. The parent has a proper
-						// pending request, so its cancel path awaits completion and the
-						// provider has time to tear down before the new request resolves
-						// its language model (avoiding "Language model unavailable").
 						commandArgs: [maxDetected.parentSessionResource ?? maxDetected.sessionResource],
 					},
 				],

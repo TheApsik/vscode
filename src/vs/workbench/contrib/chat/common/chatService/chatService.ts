@@ -30,7 +30,7 @@ import type { IChatSession, IChatSessionDraftState } from '../chatSessionsServic
 import { ChatAgentLocation, SessionTypeSelectionReason, ChatModeKind } from '../constants.js';
 import { IChatEditingSession } from '../editing/chatEditingService.js';
 import type { getAutoModelTier } from '../languageModels.js';
-import { IChatModel, IChatRequestModeInfo, IChatRequestModel, IChatRequestVariableData, IChatResponseModel, IExportableChatData, ISerializableChatData } from '../model/chatModel.js';
+import { IChatModel, IChatRequestModeInfo, IChatRequestModel, IChatRequestVariableData, IChatResponseModel, IExportableChatData, ISerializableChatData, ChatRequestSender } from '../model/chatModel.js';
 import type { IChatModelReferenceDebugSnapshot } from '../model/chatModelStore.js';
 import { IChatAgentCommand, IChatAgentData, IChatAgentResult, UserSelectedTools } from '../participants/chatAgents.js';
 import { HookTypeValue } from '../promptSyntax/hookTypes.js';
@@ -2213,6 +2213,14 @@ export interface IChatSendRequestOptions {
 	queue?: ChatRequestQueueKind;
 	/** Sent by the user from a chat widget's input. */
 	fromInput?: boolean;
+
+	/**
+	 * Identifies the sender when the request was not typed by the user (e.g.
+	 * sent by an internal tool, such as the repetition warning "Try to
+	 * recovery" action). Rendered with a hidden sender marker so VS Code can
+	 * visually distinguish it from user-typed messages.
+	 */
+	whoSend?: ChatRequestSender;
 
 	/**
 	 * When true, the queued request will not be processed immediately even if no request is active.
