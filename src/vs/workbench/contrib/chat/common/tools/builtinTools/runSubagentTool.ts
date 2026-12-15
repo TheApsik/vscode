@@ -12,6 +12,8 @@ import type { URI } from '../../../../../../base/common/uri.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
+import { Range } from '../../../../../../editor/common/core/range.js';
+import { OffsetRange } from '../../../../../../editor/common/core/ranges/offsetRange.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../../../platform/log/common/log.js';
@@ -21,8 +23,9 @@ import { isByokModel } from '../../chatSelectedModel.js';
 import { IChatProgress, IChatService } from '../../chatService/chatService.js';
 import { ChatAgentLocation, ChatConfiguration, ChatModeKind } from '../../constants.js';
 import { COPILOT_VENDOR_ID, ILanguageModelChatMetadata, ILanguageModelsService } from '../../languageModels.js';
-import type { ChatModel, IChatRequestModeInstructions } from '../../model/chatModel.js';
+import type { ChatModel, IChatRequestModeInfo, IChatRequestModeInstructions, IChatRequestModel } from '../../model/chatModel.js';
 import { getChatSessionType } from '../../model/chatUri.js';
+import { ChatRequestTextPart, type IParsedChatRequest } from '../../requestParser/chatParserTypes.js';
 import { IChatAgentRequest, IChatAgentResult, IChatAgentService, UserSelectedTools } from '../../participants/chatAgents.js';
 import { ComputeAutomaticInstructions } from '../../promptSyntax/computeAutomaticInstructions.js';
 import { ChatRequestHooks, mergeHooks } from '../../promptSyntax/hookSchema.js';
@@ -255,6 +258,20 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 			// uses in the renderer (see PR #302863), and the subagent grouping matches on toolCallId.
 			const subAgentInvocationId = invocation.chatStreamToolCallId ?? invocation.callId ?? `subagent-${generateUuid()}`;
 
+			// Create a real, separate chat session for the subagent so it shows up in the
+			// session bar as a child of the parent session. The extension-host agent does not
+			// create the request itself (only the main-thread sendRequest does), so we create
+			// it manually below once the variable set has been collected. The reference is
+			// released via the store when the invocation completes (the session itself persists).
+			const subagentSessionRef = this.chatService.startNewLocalSession(ChatAgentLocation.Chat, { debugOwner: 'RunSubagentTool#subagent-session' });
+			store.add(subagentSessionRef);
+			// Cast to the concrete ChatModel so we can call its request/response lifecycle
+			// methods (addRequest, acceptResponseProgress, complete, ...). startNewLocalSession
+			// always returns a concrete ChatModel, so the cast is safe.
+			const subagentModel = subagentSessionRef.object as ChatModel;
+			// Persist the parent link on the subagent model so it survives a window restart.
+			subagentModel.setParentSessionResource(invocation.context.sessionResource);
+
 			const progressCallback = (parts: IChatProgress[]) => {
 				for (const part of parts) {
 					// Usage events carry the subagent's running credit total; keep the
@@ -265,18 +282,24 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 						}
 						continue;
 					}
-					// Write certain parts immediately to the model
-					if (part.kind === 'textEdit' || part.kind === 'notebookEdit' || part.kind === 'codeblockUri') {
+					// Write certain parts immediately to the subagent's own model so the
+					// subagent session shows its thinking and tool calls independently.
+					// Without forwarding toolInvocation parts, the subagent session shows
+					// its thinking but drops all tool call renderings.
+					if (part.kind === 'textEdit' || part.kind === 'notebookEdit' || part.kind === 'codeblockUri' || part.kind === 'thinking' || part.kind === 'toolInvocation') {
 						// Attach subAgentInvocationId to codeblockUri parts so they can be routed to the subagent content part
 						if (part.kind === 'codeblockUri') {
-							model.acceptResponseProgress(request, { ...part, subAgentInvocationId, isStandalone: true });
+							subagentModel.acceptResponseProgress(subagentRequest, { ...part, subAgentInvocationId, isStandalone: true });
 						} else {
-							model.acceptResponseProgress(request, part);
+							subagentModel.acceptResponseProgress(subagentRequest, part);
 						}
 					} else if (part.kind === 'hook') {
-						model.acceptResponseProgress(request, { ...part, subAgentInvocationId });
+						subagentModel.acceptResponseProgress(subagentRequest, { ...part, subAgentInvocationId });
 					} else if (part.kind === 'markdownContent') {
-						// Collect markdown content for the tool result
+						// Write the markdown to the subagent's own model so the subagent
+						// session shows its generated text, not just the prompt. Also
+						// collect it for the tool result returned to the parent agent.
+						subagentModel.acceptResponseProgress(subagentRequest, part);
 						markdownParts.push(part.content.value);
 					}
 				}
@@ -341,9 +364,33 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 				collectedHooks = mergeHooks(collectedHooks, agentHooks);
 			}
 
+			// Create the request in the subagent's own model. The extension-host agent does not
+			// create requests (only the main-thread sendRequest does), so we must do it here for
+			// the subagent session to have a request to render and to accept progress on.
+			const subagentParsedRequest: IParsedChatRequest = {
+				text: args.prompt,
+				parts: [new ChatRequestTextPart(new OffsetRange(0, args.prompt.length), new Range(1, 1, 1, 1), args.prompt)],
+			};
+			const subagentModeInfo: IChatRequestModeInfo = {
+				kind: ChatModeKind.Agent,
+				isBuiltin: modeInstructions?.isBuiltin ?? true,
+				modeInstructions,
+				telemetryModeId: modeInstructions ? 'custom' : 'agent',
+				applyCodeBlockSuggestionId: undefined,
+			};
+			const subagentRequest = subagentModel.addRequest(
+				subagentParsedRequest,
+				{ variables: variableSet.asArray() },
+				0,
+				subagentModeInfo,
+			);
+			// Set a custom title so the session is preserved when the model is disposed
+			// (willDisposeModel deletes sessions with 0 requests and no custom title).
+			subagentModel.setCustomTitle(args.description);
+
 			// Build the agent request
 			const agentRequest: IChatAgentRequest = {
-				sessionResource: invocation.context.sessionResource,
+				sessionResource: subagentModel.sessionResource,
 				requestId: invocation.callId ?? `subagent-${Date.now()}`,
 				agentId: defaultAgent.id,
 				message: args.prompt,
@@ -381,6 +428,9 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 				resolvedModelName,
 				tools: modeTools,
 				hooks: agentHooks,
+				sessionResource: subagentModel.sessionResource,
+				parentSessionResource: invocation.context.sessionResource,
+				label: args.description,
 			});
 
 			// Invoke the agent, tracking nesting depth for recursion detection
@@ -407,6 +457,19 @@ export class RunSubagentTool extends Disposable implements IToolImpl {
 					this._sessionDepth.delete(sessionKey);
 				} else {
 					this._sessionDepth.set(sessionKey, newDepth);
+				}
+				// Mark the subagent's response as terminal so its session stops showing as
+				// "working" once the agent has finished. Mirrors the normal sendRequest flow
+				// (chatServiceImpl.ts), which calls response.complete() after the agent returns.
+				// Without this, the response stays Pending forever and the session bar shows a
+				// perpetual in-progress spinner. complete() derives the terminal state from the
+				// response's result: Failed when errorDetails are present, Complete otherwise.
+				if (subagentRequest.response) {
+					if (result?.errorDetails) {
+						// Record the error so the subagent session shows a Failed state.
+						subagentModel.setResponse(subagentRequest, result);
+					}
+					subagentRequest.response.complete();
 				}
 			}
 

@@ -592,6 +592,9 @@
 	/* A "Finished" group of subagents: indented, non-bold, smaller, with a
 	   continuous indent guide line connecting the parent to the children. */
 	.monaco-list-row.agent-session-section-finished {
+		/* The row keeps the default flex-center alignment, so the twistie,
+		   the guide line and the label all sit on the same center line and
+		   the label lines up with the row above. */
 		&::before {
 			content: '';
 			position: absolute;
@@ -602,37 +605,21 @@
 			pointer-events: none;
 		}
 
-		/* Sit the group close to its parent: the twistie and contents are
-		   height:100% by default (so they ignore align-items), so override
-		   them to auto and top-align the whole row so the label sits right
-		   below the parent, level with the twistie. */
-		.monaco-tl-row {
-			align-items: flex-start;
-
-			.monaco-tl-twistie,
-			.monaco-tl-contents {
-				height: auto;
-			}
-		}
-
-		/* Align the twistie with the subagent dots below (same left edge),
-		   so the group's expand control sits at the group's indent level. */
+		/* Center the twistie on the row: the default twistie stretches to
+		   height:100%, which would ignore the row's centering. */
 		.monaco-tl-twistie {
 			margin-left: var(--vscode-spacing-size280);
+			height: auto;
+			align-self: center;
 			transform: none;
-			font-size: 10px;
-			/* nudge the arrow down to line up with the label text */
-			margin-top: 2px;
 		}
 
+		/* Match the "N days ago" details-row text size, without extra
+		   top-alignment offsets so it centers with the twistie. */
 		.agent-session-section {
-			/* match the "3 days ago" details-row text size */
 			font-size: 12px;
 			font-weight: var(--vscode-fontWeight-regular);
 			text-transform: none;
-			/* top-align the label so it sits level with the twistie */
-			align-items: flex-start;
-			/* pull the label closer to the twistie */
 			margin-left: -10px;
 			padding-left: 0;
 		}

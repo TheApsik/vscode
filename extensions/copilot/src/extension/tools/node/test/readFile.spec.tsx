@@ -1049,6 +1049,81 @@ suite('ReadFile', () => {
 
 			testAccessor.dispose();
 		});
+
+		test('should annotate the message when the session already read overlapping lines', async () => {
+			const testDoc = createTextDocumentData(URI.file('/workspace/test.ts'), 'line 1\nline 2\nline 3\nline 4\nline 5', 'typescript').document;
+
+			const services = createExtensionUnitTestingServices();
+			services.define(IWorkspaceService, new SyncDescriptor(
+				TestWorkspaceService,
+				[
+					[URI.file('/workspace')],
+					[testDoc],
+				]
+			));
+
+			const testAccessor = services.createTestingAccessor();
+			const readFileTool = testAccessor.get(IInstantiationService).createInstance(ReadFileTool);
+			const sessionResource = URI.parse('vscode-chat-session://local/test-session');
+
+			// A successful read records the lines 2-4 range for this session.
+			await readFileTool.invoke(
+				{ input: { filePath: '/workspace/test.ts', offset: 2, limit: 2 }, chatSessionResource: sessionResource },
+				CancellationToken.None
+			);
+
+			// A second read of an overlapping range is annotated with the overlapping portion.
+			// Lines 3-5 were requested; lines 3-4 overlap with the previously read 2-4, but line 5 is new.
+			const secondResult = await readFileTool.prepareInvocation(
+				{ input: { filePath: '/workspace/test.ts', offset: 3, limit: 3 }, chatSessionResource: sessionResource },
+				CancellationToken.None
+			);
+			expect(secondResult).toBeDefined();
+			expect((secondResult!.invocationMessage as MarkdownString).value).toBe('Reading [](file:///workspace/test.ts#3-3), lines 3 to 5 (agent already read this file in this session: lines 3-4)');
+			expect((secondResult!.pastTenseMessage as MarkdownString).value).toBe('Read [](file:///workspace/test.ts#3-3), lines 3 to 5 (agent already read this file in this session: lines 3-4)');
+
+			testAccessor.dispose();
+		});
+
+		test('should not annotate the message for non-overlapping lines or other sessions', async () => {
+			const testDoc = createTextDocumentData(URI.file('/workspace/test.ts'), 'line 1\nline 2\nline 3\nline 4\nline 5', 'typescript').document;
+
+			const services = createExtensionUnitTestingServices();
+			services.define(IWorkspaceService, new SyncDescriptor(
+				TestWorkspaceService,
+				[
+					[URI.file('/workspace')],
+					[testDoc],
+				]
+			));
+
+			const testAccessor = services.createTestingAccessor();
+			const readFileTool = testAccessor.get(IInstantiationService).createInstance(ReadFileTool);
+			const sessionResource = URI.parse('vscode-chat-session://local/test-session');
+			const otherSessionResource = URI.parse('vscode-chat-session://local/other-session');
+
+			// Record a read of lines 2-4 in the first session.
+			await readFileTool.prepareInvocation(
+				{ input: { filePath: '/workspace/test.ts', offset: 2, limit: 2 }, chatSessionResource: sessionResource },
+				CancellationToken.None
+			);
+
+			// A non-overlapping read is not annotated.
+			const disjointResult = await readFileTool.prepareInvocation(
+				{ input: { filePath: '/workspace/test.ts', offset: 5, limit: 1 }, chatSessionResource: sessionResource },
+				CancellationToken.None
+			);
+			expect((disjointResult!.invocationMessage as MarkdownString).value).toBe('Reading [](file:///workspace/test.ts#5-5), lines 5 to 5');
+
+			// A different session is not annotated.
+			const otherSessionResult = await readFileTool.prepareInvocation(
+				{ input: { filePath: '/workspace/test.ts', offset: 2, limit: 2 }, chatSessionResource: otherSessionResource },
+				CancellationToken.None
+			);
+			expect((otherSessionResult!.invocationMessage as MarkdownString).value).toBe('Reading [](file:///workspace/test.ts#2-2), lines 2 to 4');
+
+			testAccessor.dispose();
+		});
 	});
 
 	suite('image files', () => {

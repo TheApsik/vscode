@@ -133,6 +133,16 @@ export namespace IChatRequestVariableData {
 /** A feature that submits a chat request on the user's behalf. */
 export type ChatRequestSource = 'agentMerge' | 'artifactIntegration';
 
+/**
+ * Identifies the sender of a chat request when it was not typed by the user.
+ * Used to mark messages that were sent by an internal tool (e.g. the repetition
+ * warning "Try to recovery" action) or, in the future, by an agent sending to
+ * a subagent, so VS Code can visually distinguish them from user-typed messages.
+ */
+export const enum ChatRequestSender {
+	Tool = 'tool',
+}
+
 /** Backfills the source of legacy Agent Merge requests when restoring history. */
 export function getRestoredChatRequestSource(request: Pick<IChatRequestModel, 'requestSource' | 'isSystemInitiated' | 'systemInitiatedLabel'>, messageText: string): ChatRequestSource | undefined {
 	// TODO: Remove this legacy Agent Merge compatibility helper after 2026-09-16.
@@ -180,6 +190,8 @@ export interface IChatRequestModel {
 	readonly systemInitiatedLabel?: string;
 	readonly terminalExecutionId?: string;
 	readonly origin?: IChatRequestOrigin;
+	/** Identifies the sender when the request was not typed by the user (e.g. sent by an internal tool). */
+	readonly whoSend?: ChatRequestSender;
 }
 
 export interface ICodeBlockInfo {
@@ -459,6 +471,8 @@ export interface IChatRequestModelParameters {
 	origin?: IChatRequestOrigin;
 	/** Whether this request runs as a terminal command (agent host `!` prefix). */
 	isTerminalCommand?: boolean;
+	/** Identifies the sender when the request was not typed by the user (e.g. sent by an internal tool). */
+	whoSend?: ChatRequestSender;
 }
 
 export class ChatRequestModel implements IChatRequestModel {
@@ -483,6 +497,7 @@ export class ChatRequestModel implements IChatRequestModel {
 	public readonly terminalExecutionId?: string;
 	public readonly isTerminalCommand: boolean;
 	public readonly origin?: IChatRequestOrigin;
+	public readonly whoSend?: ChatRequestSender;
 
 	private readonly _shouldBeBlocked = observableValue<boolean>(this, false);
 	public get shouldBeBlocked(): IObservable<boolean> {
@@ -586,6 +601,7 @@ export class ChatRequestModel implements IChatRequestModel {
 		this.terminalExecutionId = params.terminalExecutionId;
 		this.isTerminalCommand = params.isTerminalCommand ?? false;
 		this.origin = params.origin;
+		this.whoSend = params.whoSend;
 	}
 
 	adoptTo(session: ChatModel) {
@@ -2285,6 +2301,7 @@ export interface ISerializableChatRequestData extends ISerializableChatResponseD
 	systemInitiatedLabel?: string;
 	terminalExecutionId?: string;
 	origin?: ISerializableChatRequestOrigin;
+	whoSend?: ChatRequestSender;
 }
 
 export interface ISerializableMarkdownInfo {
@@ -3509,6 +3526,7 @@ export class ChatModel extends Disposable implements IChatModel {
 			systemInitiatedLabel: raw.systemInitiatedLabel,
 			terminalExecutionId: raw.terminalExecutionId,
 			origin: reviveChatRequestOrigin(raw.origin),
+			whoSend: raw.whoSend,
 		});
 		request.shouldBeRemovedOnSend = raw.isHidden ? { requestId: raw.requestId } : raw.shouldBeRemovedOnSend;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any, local/code-no-any-casts
@@ -3725,6 +3743,7 @@ export class ChatModel extends Disposable implements IChatModel {
 		agentHostMetadata?: Record<string, unknown>,
 		insertion?: { readonly index: number; readonly replace?: boolean },
 		artifactRequest?: ArtifactRequestPresentation,
+		whoSend?: ChatRequestSender,
 	): ChatRequestModel {
 		const index = insertion?.index ?? this._requests.length;
 		if (!Number.isInteger(index) || index < 0 || index > this._requests.length || (insertion?.replace && index === this._requests.length)) {
@@ -3767,6 +3786,7 @@ export class ChatModel extends Disposable implements IChatModel {
 			terminalExecutionId,
 			isTerminalCommand,
 			origin,
+			whoSend,
 		});
 		request.response = new ChatResponseModel({
 			responseContent: [],
@@ -3950,6 +3970,7 @@ export class ChatModel extends Disposable implements IChatModel {
 					systemInitiatedLabel: r.systemInitiatedLabel,
 					terminalExecutionId: r.terminalExecutionId,
 					origin: r.origin ? serializeChatRequestOrigin(r.origin) : undefined,
+					whoSend: r.whoSend || undefined,
 					...r.response?.toJSON(),
 				};
 			}),

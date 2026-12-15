@@ -34,8 +34,8 @@ import { IViewDescriptorService, ViewContainerLocation } from '../../../../../co
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IPaneCompositePartService } from '../../../../../services/panecomposite/browser/panecomposite.js';
 import { IChatWidget, IChatWidgetService } from '../../../browser/chat.js';
-import { AGENT_SESSION_RENAME_ACTION_ID, AgentSessionProviders, AgentSessionsViewerOrientation } from '../../../browser/agentSessions/agentSessions.js';
-import { ArchiveAgentSessionAction, MarkAgentSessionDoneAction, MarkAgentSessionReadAction, MarkAgentSessionUnreadAction, MarkAllAgentSessionsReadAction, OpenAgentSessionCustomizationsAction, OpenSessionsListItemCustomizationsAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RenameAgentSessionAction, RestoreAgentSessionAction, ShowAgentSessionsSidebar, UnarchiveAgentSessionAction } from '../../../browser/agentSessions/agentSessionsActions.js';
+import { AGENT_SESSION_DELETE_ACTION_ID, AGENT_SESSION_RENAME_ACTION_ID, AgentSessionProviders, AgentSessionsViewerOrientation } from '../../../browser/agentSessions/agentSessions.js';
+import { ArchiveAgentSessionAction, DeleteAgentSessionAction, MarkAgentSessionDoneAction, MarkAgentSessionReadAction, MarkAgentSessionUnreadAction, MarkAllAgentSessionsReadAction, OpenAgentSessionCustomizationsAction, OpenSessionsListItemCustomizationsAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RenameAgentSessionAction, RestoreAgentSessionAction, ShowAgentSessionsSidebar, UnarchiveAgentSessionAction } from '../../../browser/agentSessions/agentSessionsActions.js';
 import { AgentSessionsControl } from '../../../browser/agentSessions/agentSessionsControl.js';
 import { ChatViewPane } from '../../../browser/widgetHosts/viewPane/chatViewPane.js';
 import { IAgentSession, IAgentSessionsModel, IMarshalledAgentSessionContext } from '../../../browser/agentSessions/agentSessionsModel.js';
@@ -636,6 +636,63 @@ suite('AgentSessionsActions', () => {
 				renames: [{ resource: sessionResource.toString(), title: 'Renamed title' }],
 			},
 		});
+	});
+
+	test('deletes a session together with all of its subagent children', async () => {
+		const store = disposables.add(new DisposableStore());
+		const instantiationService = store.add(new TestInstantiationService());
+
+		const parentResource = URI.parse('local:/parent-session');
+		const childResource = parentResource.with({ fragment: 'child' });
+		const grandchildResource = childResource.with({ fragment: 'grandchild' });
+
+		const child = upcastPartial<IAgentSession>({
+			resource: childResource,
+			parentSession: { resource: parentResource, label: 'Parent' },
+			providerType: AgentSessionProviders.Local,
+		});
+		const grandchild = upcastPartial<IAgentSession>({
+			resource: grandchildResource,
+			parentSession: { resource: childResource, label: 'Child' },
+			providerType: AgentSessionProviders.Local,
+		});
+		const parent = upcastPartial<IAgentSession>({
+			resource: parentResource,
+			providerType: AgentSessionProviders.Local,
+			children: [child],
+		});
+		child.children = [grandchild];
+
+		const sessionsByResource = new Map<URI, IAgentSession>([
+			[parentResource, parent],
+			[childResource, child],
+			[grandchildResource, grandchild],
+	 ]);
+
+		const deletedResources: URI[] = [];
+		instantiationService.stub(IAgentSessionsService, upcastPartial<IAgentSessionsService>({
+			getSession: resource => sessionsByResource.get(resource),
+		}));
+		instantiationService.stub(IChatService, upcastPartial<IChatService>({
+			removeHistoryEntry: async (resource: URI) => { deletedResources.push(resource); },
+		}));
+		instantiationService.stub(IChatSessionsService, upcastPartial<IChatSessionsService>({}));
+		instantiationService.stub(IChatWidgetService, upcastPartial<IChatWidgetService>({
+			getWidgetBySessionResource: () => undefined,
+		}));
+		instantiationService.stub(ICommandService, upcastPartial<ICommandService>({
+			executeCommand: async () => undefined,
+		}));
+		instantiationService.stub(IDialogService, upcastPartial<IDialogService>({
+			confirm: async () => ({ confirmed: true, buttonConfirmed: true }),
+		}));
+
+		const action = new DeleteAgentSessionAction();
+		await instantiationService.invokeFunction(accessor => action.run(accessor, parent));
+
+		assert.ok(deletedResources.includes(parentResource));
+		assert.ok(deletedResources.includes(childResource));
+		assert.ok(deletedResources.includes(grandchildResource));
 	});
 
 	test('does not archive a parent session from a child chat context', async () => {

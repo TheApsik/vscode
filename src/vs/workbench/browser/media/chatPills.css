@@ -313,6 +313,16 @@
 	margin-right: 0;
 }
 
+/* Chat pill dropdowns sit close to their pill, so they keep less padding and
+	tighter section spacing than the default action widget. */
+.action-widget.chat-pill-dropdown {
+	padding: 2px;
+}
+
+.action-widget.chat-pill-dropdown .monaco-list-row.group-header:not(:first-of-type) {
+	margin-top: 0;
+}
+
 .action-widget.chat-pill-dropdown .monaco-list-row.chat-pill-reference .action-item-badge {
 	margin-left: 0;
 	margin-right: var(--vscode-spacing-size40);
@@ -347,7 +357,7 @@
 	width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
-	padding: var(--vscode-spacing-size20) 0 var(--vscode-spacing-size40) 0;
+	padding: var(--vscode-spacing-size20) 0;
 }
 
 .chat-pills-row.can-scroll-left > .chat-pills-row-content {

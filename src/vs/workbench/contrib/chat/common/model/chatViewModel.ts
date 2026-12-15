@@ -118,6 +118,17 @@ export interface IChatViewModel {
 	setEditing(editing: IChatRequestViewModel | undefined): void;
 }
 
+	/**
+	 * Identifies the sender of a request when it was not typed by the user.
+	 * Used to mark messages that were sent by an internal tool (e.g. the
+	 * repetition warning "Try to recovery" action) or, in the future, by an
+	 * agent sending to a subagent, so VS Code can visually distinguish them
+	 * from user-typed messages.
+	 */
+export const enum ChatRequestSender {
+	Tool = 'tool',
+}
+
 export interface IChatRequestViewModel {
 	readonly id: string;
 	readonly sessionResource: URI;
@@ -157,6 +168,8 @@ export interface IChatRequestViewModel {
 	readonly systemInitiatedLabel?: string;
 	readonly origin?: IChatRequestModel['origin'];
 	readonly agentHostMetadata?: IChatRequestModel['agentHostMetadata'];
+	/** Identifies the sender when the request was not typed by the user (e.g. sent by an internal tool). */
+	readonly whoSend?: ChatRequestSender;
 }
 
 export interface IChatResponseRenderData {
@@ -747,6 +760,10 @@ class ChatRequestViewModel implements IChatRequestViewModel {
 
 	get agentHostMetadata() {
 		return this._model.agentHostMetadata;
+	}
+
+	get whoSend() {
+		return this._model.whoSend;
 	}
 
 	constructor(

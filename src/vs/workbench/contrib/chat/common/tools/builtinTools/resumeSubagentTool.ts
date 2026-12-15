@@ -168,7 +168,7 @@ export class ResumeSubagentTool extends Disposable implements IToolImpl {
 						}
 						continue;
 					}
-					if (part.kind === 'textEdit' || part.kind === 'notebookEdit' || part.kind === 'codeblockUri') {
+					if (part.kind === 'textEdit' || part.kind === 'notebookEdit' || part.kind === 'codeblockUri' || part.kind === 'thinking' || part.kind === 'toolInvocation') {
 						if (part.kind === 'codeblockUri') {
 							model.acceptResponseProgress(request, { ...part, subAgentInvocationId, isStandalone: true });
 						} else {

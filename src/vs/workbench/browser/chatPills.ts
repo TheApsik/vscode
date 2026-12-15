@@ -425,10 +425,10 @@ export interface IChatPillsWidgetOptions {
 }
 
 /**
- * The floating row's rendered height: 2px/4px vertical padding around a 22px
+ * The floating row's rendered height: 2px vertical padding around a 22px
  * small button. Hosts reserve this much transcript space while the row is shown.
  */
-export const CHAT_INPUT_PILLS_ROW_HEIGHT = 28;
+export const CHAT_INPUT_PILLS_ROW_HEIGHT = 26;
 
 export type ChatPillsCompactMode = boolean | 'auto';
 

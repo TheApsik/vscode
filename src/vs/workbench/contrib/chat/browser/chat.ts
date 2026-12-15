@@ -26,7 +26,7 @@ import type { IChatPillSection } from '../../../browser/chatPills.js';
 import { IChatRequestVariableEntry } from '../common/attachments/chatVariableEntries.js';
 import { IDynamicVariable } from '../common/attachments/chatVariables.js';
 import { IChatAgentAttachmentCapabilities, IChatAgentCommand, IChatAgentData } from '../common/participants/chatAgents.js';
-import { IChatModel, IChatResponseModel, IChatModelInputState } from '../common/model/chatModel.js';
+import { IChatModel, IChatResponseModel, IChatModelInputState, ChatRequestSender } from '../common/model/chatModel.js';
 import { IChatMode } from '../common/chatModes.js';
 import { IParsedChatRequest } from '../common/requestParser/chatParserTypes.js';
 import { IHandOff } from '../common/promptSyntax/promptFileParser.js';
@@ -514,6 +514,13 @@ export interface IChatAcceptInputOptions {
 	 * only resolves once the request has been sent.
 	 */
 	onRequestAccepted?: () => void;
+	/**
+	 * Identifies the sender when the request was not typed by the user (e.g.
+	 * sent by an internal tool, such as the repetition warning "Try to recovery"
+	 * action). Rendered with a hidden sender marker so VS Code can visually
+	 * distinguish it from user-typed messages.
+	 */
+	whoSend?: ChatRequestSender;
 }
 
 export interface IChatWidgetViewModelChangeEvent {

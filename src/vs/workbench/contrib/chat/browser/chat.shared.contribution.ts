@@ -709,6 +709,18 @@ configurationRegistry.registerConfiguration({
 			default: 300,
 			tags: ['experimental'],
 		},
+		[ChatConfiguration.RepetitionMonitorToolRepetitionWindow]: {
+			type: 'number',
+			description: nls.localize('chat.experimental.repetitionMonitor.toolRepetitionWindow', "Number of recent tool calls to track for repetition detection. When the same tool with the same parameters is called again within this window, a loop is detected and a warning is shown. Higher values are more sensitive but may produce false positives."),
+			default: 25,
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorToolRepetitionThreshold]: {
+			type: 'number',
+			description: nls.localize('chat.experimental.repetitionMonitor.toolRepetitionThreshold', "How many times the same tool must be called with identical parameters before a repetition warning is shown. Lower values trigger the warning sooner."),
+			default: 3,
+			tags: ['experimental'],
+		},
 		[ChatConfiguration.RepetitionMonitorAutoRecovery]: {
 			type: 'boolean',
 			description: nls.localize('chat.experimental.repetitionMonitor.autoRecovery', "When a streaming response is detected to be repeating itself, automatically stop the request and send a short nudge to break the loop, instead of only showing a warning with Stop / Try-to-recovery actions."),

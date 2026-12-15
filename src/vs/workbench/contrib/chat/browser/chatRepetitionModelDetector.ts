@@ -9,10 +9,84 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IChatModel, IChatResponseModel } from '../common/model/chatModel.js';
-import { IChatService, IChatToolInvocation, IChatToolInvocationSerialized } from '../common/chatService/chatService.js';
+import { IChatService, IChatToolInvocation, IChatToolInvocationSerialized, isLegacyChatTerminalToolInvocationData } from '../common/chatService/chatService.js';
 import { ChatConfiguration } from '../common/constants.js';
 import { findRepeatingTail } from './widget/chatContentParts/chatRepetitionMonitor.js';
 import { IChatRepetitionWarningService } from './chatRepetitionWarningService.js';
+
+/**
+ * Compares two tool invocations for equality: same toolId and same
+ * serialized parameters. Exported for testing.
+ */
+export function isSameToolCall(a: IChatToolInvocation | IChatToolInvocationSerialized, b: IChatToolInvocation | IChatToolInvocationSerialized): boolean {
+	if (a.toolId !== b.toolId) {
+		return false;
+	}
+	const aData = a.toolSpecificData;
+	const bData = b.toolSpecificData;
+	// When neither has toolSpecificData, we can't distinguish the calls —
+	// fall back to comparing the invocation message (which includes file
+	// paths, line ranges, etc.) to avoid false positives.
+	if (!aData && !bData) {
+		const aMsg = typeof a.invocationMessage === 'string' ? a.invocationMessage : (a.invocationMessage as { value?: string })?.value ?? '';
+		const bMsg = typeof b.invocationMessage === 'string' ? b.invocationMessage : (b.invocationMessage as { value?: string })?.value ?? '';
+		return aMsg === bMsg;
+	}
+	if (!aData || !bData) {
+		return false;
+	}
+	if (aData.kind !== bData.kind) {
+		return false;
+	}
+	// For terminal commands, compare the command line
+	if (aData.kind === 'terminal' && bData.kind === 'terminal') {
+		return getTerminalCommand(aData) === getTerminalCommand(bData);
+	}
+	// For other tool types, compare the raw data
+	return JSON.stringify(aData) === JSON.stringify(bData);
+}
+
+function getTerminalCommand(data: IChatToolInvocation['toolSpecificData']): string | undefined {
+	if (!data) {
+		return undefined;
+	}
+	if (isLegacyChatTerminalToolInvocationData(data)) {
+		return data.command;
+	}
+	if (data.kind === 'terminal') {
+		const cmd = data.commandLine;
+		return cmd.forDisplay ?? cmd.userEdited ?? cmd.toolEdited ?? cmd.original;
+	}
+	return undefined;
+}
+
+/**
+ * Extracts the text content of the last thinking or markdown block in
+ * the given response parts. Tool invocation parts are skipped. Exported
+ * for testing.
+ */
+export function isLastTextBlock(parts: Array<{ kind: string; value?: string | string[]; content?: { value: string } }>): string {
+	for (let i = parts.length - 1; i >= 0; i--) {
+		const part = parts[i];
+		switch (part.kind) {
+			case 'thinking': {
+				const value = part.value;
+				if (typeof value === 'string') {
+					return value;
+				}
+				if (Array.isArray(value)) {
+					return value.join('\n');
+				}
+				return '';
+			}
+			case 'markdownContent':
+				return part.content?.value ?? '';
+			default:
+				continue;
+		}
+	}
+	return '';
+}
 
 /**
  * Minimum length of the repeating unit (period) for a detection to be
@@ -39,6 +113,8 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 	static readonly ID = 'workbench.contrib.chatRepetitionModelDetector';
 
 	private readonly _modelDisposables = new Map<IChatModel, DisposableStore>();
+	/** Tracks recent tool calls per session for loop detection. Key: session resource string. */
+	private readonly _toolCallHistory = new Map<string, Array<IChatToolInvocation | IChatToolInvocationSerialized>>();
 
 	constructor(
 		@IChatService private readonly _chatService: IChatService,
@@ -104,9 +180,16 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 			return;
 		}
 		if (response.isComplete) {
+			this._clearToolHistory(model);
 			this._warningService.setLength(key, undefined, model.sessionResource, model.parentSessionResource);
 			return;
 		}
+
+		// Check for tool call repetition first (higher priority than text repetition).
+		if (this._detectToolRepetition(model, response)) {
+			return;
+		}
+
 		const text = this._collectStreamingText(response);
 		if (!text) {
 			this._warningService.setLength(key, undefined, model.sessionResource, model.parentSessionResource);
@@ -127,71 +210,66 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 		this._warningService.setLength(key, tailLength, model.sessionResource, model.parentSessionResource);
 	}
 
-	/**
-	 * Collects the full text of the last part type in a response. The "last
-	 * part type" is determined by the last part in the response: if it is a
-	 * thinking part, all thinking parts are concatenated; if markdown, all
-	 * markdown parts; if a tool invocation, all tool invocation text. This
-	 * ensures the detector analyzes the content that is currently being
-	 * generated, without any length cap.
-	 */
-	private _collectStreamingText(response: IChatResponseModel): string {
-		const parts = response.response.value;
-		if (parts.length === 0) {
-			return '';
-		}
-		const lastPart = parts[parts.length - 1];
-		let text = '';
-		for (const part of parts) {
-			switch (lastPart.kind) {
-			case 'thinking':
-				if (part.kind === 'thinking') {
-					const value = part.value;
-					if (typeof value === 'string') {
-						text += value;
-					} else if (Array.isArray(value)) {
-						text += value.join('\n');
-					}
-				}
-				break;
-			case 'markdownContent':
-				if (part.kind === 'markdownContent') {
-					text += part.content.value;
-				}
-				break;
-			case 'toolInvocation':
-			case 'toolInvocationSerialized':
-				if (part.kind === 'toolInvocation' || part.kind === 'toolInvocationSerialized') {
-					text += this._toolInvocationText(part);
-				}
-				break;
-			default:
-				// Last part is not a text-bearing type; nothing to analyze.
-				return '';
-			}
-		}
-		return text;
+	private _clearToolHistory(model: IChatModel): void {
+		this._toolCallHistory.delete(model.sessionResource.toString());
 	}
 
 	/**
-	 * Extracts the text content of a tool invocation part: the invocation
-	 * message (or past-tense message) plus the terminal command line when
-	 * available.
+	 * Detects when the model repeatedly calls the same tool with the same
+	 * parameters (a tool loop). Tracks the last {@link TOOL_REPETITION_WINDOW}
+	 * tool calls; if the most recent tool invocation matches any earlier one in
+	 * the window (same toolId + same serialized parameters), it is a loop.
+	 *
+	 * Returns `true` when a tool loop was detected and the warning service
+	 * has been updated, or `false` otherwise.
 	 */
-	private _toolInvocationText(part: IChatToolInvocation | IChatToolInvocationSerialized): string {
-		let text = '';
-		const message = part.pastTenseMessage ?? part.invocationMessage;
-		if (typeof message === 'string') {
-			text = message;
-		} else if (message) {
-			text = message.value;
-		}
-		if (part.toolSpecificData?.kind === 'terminal') {
-			const cmd = part.toolSpecificData.commandLine;
-			if (cmd) {
-				text += ': ' + (cmd.forDisplay ?? cmd.userEdited ?? cmd.toolEdited ?? cmd.original);
+	private _detectToolRepetition(model: IChatModel, response: IChatResponseModel): boolean {
+		const parts = response.response.value;
+		const toolInvocations: Array<IChatToolInvocation | IChatToolInvocationSerialized> = [];
+		for (const part of parts) {
+			if (part.kind === 'toolInvocation' || part.kind === 'toolInvocationSerialized') {
+				toolInvocations.push(part);
 			}
 		}
-		return text;
+		if (toolInvocations.length === 0) {
+			return false;
+		}
+
+		const sessionKey = model.sessionResource.toString();
+		const windowSize = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorToolRepetitionWindow)!;
+		const threshold = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorToolRepetitionThreshold)!;
+		const recentCalls = toolInvocations.slice(-windowSize);
+		const mostRecent = recentCalls[recentCalls.length - 1];
+
+		// Count how many times the most recent tool call matches earlier calls in the window
+		let matchCount = 0;
+		for (let i = 0; i < recentCalls.length - 1; i++) {
+			if (isSameToolCall(mostRecent, recentCalls[i])) {
+				matchCount++;
+			}
+		}
+
+		if (matchCount >= threshold - 1) {
+			// threshold - 1 because the most recent call is itself one occurrence;
+			// threshold=3 means the tool was called 3 times total (2 matches + the current call)
+			this._toolCallHistory.set(sessionKey, recentCalls);
+			this._logService.debug(`[ChatRepetitionModelDetector] Tool repetition detected in session ${sessionKey}: tool "${mostRecent.toolId}" called ${matchCount + 1} times with same parameters${model.parentSessionResource ? `, parent=${model.parentSessionResource.toString()}` : ''}`);
+			this._warningService.setLength(model, matchCount + 1, model.sessionResource, model.parentSessionResource, 'tool');
+			return true;
+		}
+
+		// No repetition, but track recent calls for future comparison
+		this._toolCallHistory.set(sessionKey, recentCalls);
+		return false;
+	}
+
+	/**
+	 * Collects the text of the *last* thinking or markdown block in the
+	 * response. Only the most recent block of each type is used — earlier
+	 * blocks are not concatenated. Tool invocation parts are handled
+	 * separately by {@link _detectToolRepetition} and are not included here.
+	 */
+	private _collectStreamingText(response: IChatResponseModel): string {
+		return isLastTextBlock(response.response.value as Array<{ kind: string }>);
 	}
 }
