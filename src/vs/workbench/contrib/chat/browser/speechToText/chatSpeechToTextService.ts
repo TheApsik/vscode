@@ -25,7 +25,7 @@ import { localize } from '../../../../../nls.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { IEnvironmentService } from '../../../../../platform/environment/common/environment.js';
-import { DEFAULT_LOCAL_TRANSCRIPTION_MODEL, ILocalTranscriptionModelStatus, ILocalTranscriptionService, LocalTranscriptionModelState } from '../../../../../platform/localTranscription/common/localTranscription.js';
+import { BUZZ_ASR_POLISH_MODEL_ID, DEFAULT_LOCAL_TRANSCRIPTION_MODEL, ILocalTranscriptionModelStatus, ILocalTranscriptionService, LocalTranscriptionModelState } from '../../../../../platform/localTranscription/common/localTranscription.js';
 import { IProductService } from '../../../../../platform/product/common/productService.js';
 import { IAuthenticationService } from '../../../../services/authentication/common/authentication.js';
 import { AccessibilitySignal, IAccessibilitySignalService } from '../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
@@ -152,9 +152,11 @@ type DictationCleanupModel = 'none' | 'copilot-utility-small' | 'gpt-5.6-luna';
 /**
  * Which backend transcribes dictation audio:
  * - `nemo`: an on-device model via {@link ILocalTranscriptionService} (Foundry Local).
+ * - `buzzasr`: the on-device Polish ASR model (BuzzASR, a fine-tuned Whisper
+ *   Large v3) via {@link ILocalTranscriptionService}'s ONNX backend.
  * - `mai`: the cloud transcription service.
  */
-type DictationBackend = 'nemo' | 'mai';
+type DictationBackend = 'nemo' | 'buzzasr' | 'mai';
 
 type BackendFinalizationResult = {
 	readonly text: string | undefined;
@@ -167,7 +169,10 @@ export function isDictationEntitled(entitlement: ChatEntitlement, isInternal: bo
 
 export function resolveDictationBackend(configuredModel: string | undefined, policyModel: string | undefined, web: boolean): DictationBackend {
 	const model = policyModel ?? configuredModel;
-	return (web && policyModel === undefined) || model === DICTATION_MAI_MODEL_ID ? 'mai' : 'nemo';
+	if ((web && policyModel === undefined) || model === DICTATION_MAI_MODEL_ID) {
+		return 'mai';
+	}
+	return model === BUZZ_ASR_POLISH_MODEL_ID ? 'buzzasr' : 'nemo';
 }
 
 /** How long to wait after `ptt_end` for the backend's final transcript before returning what we have. */

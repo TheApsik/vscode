@@ -699,7 +699,7 @@ configurationRegistry.registerConfiguration({
 		},
 		'agents.voice.language': {
 			type: 'string',
-			enum: ['auto', 'en', 'de', 'es', 'fr', 'it', 'pt', 'ja', 'ko', 'zh'],
+			enum: ['auto', 'en', 'de', 'es', 'fr', 'it', 'pt', 'ja', 'ko', 'zh', 'pl'],
 			enumItemLabels: [
 				nls.localize('agents.voice.language.auto', "Automatic"),
 				nls.localize('agents.voice.language.en', "English"),
@@ -711,6 +711,7 @@ configurationRegistry.registerConfiguration({
 				nls.localize('agents.voice.language.ja', "Japanese"),
 				nls.localize('agents.voice.language.ko', "Korean"),
 				nls.localize('agents.voice.language.zh', "Chinese"),
+				nls.localize('agents.voice.language.pl', "Polish"),
 			],
 			markdownDescription: nls.localize('agents.voice.language', "The language used for speech recognition, dictation, and spoken responses. The selectable languages support native voice output. Automatic uses the configured display language for speech recognition and dictation when supported; otherwise, it follows the system or browser locale. English voice output is used when the detected language does not support native voice output. Changing this while voice mode is connected takes effect immediately."),
 			default: 'auto',

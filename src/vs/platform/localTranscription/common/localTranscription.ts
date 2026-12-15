@@ -16,6 +16,14 @@ export const localTranscriptionChannelName = 'localTranscription';
 /** Default on-device model used for dictation. */
 export const DEFAULT_LOCAL_TRANSCRIPTION_MODEL = 'nemotron-3.5-asr-streaming-0.6b';
 
+/**
+ * On-device Polish ASR model (BuzzASR, a fine-tuned Whisper Large v3). Unlike the
+ * default Nemotron model it is not published through Foundry Local, so it runs
+ * through a separate ONNX Runtime backend in the same utility process and is
+ * downloaded from Hugging Face into a local model directory on first use.
+ */
+export const BUZZ_ASR_POLISH_MODEL_ID = 'buzzasr-polish';
+
 export interface ILocalTranscriptionModelImportResult {
 	readonly model: string;
 	readonly version: number;
