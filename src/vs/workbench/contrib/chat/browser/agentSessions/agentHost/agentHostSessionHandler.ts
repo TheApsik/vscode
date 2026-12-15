@@ -5588,6 +5588,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 				currentData.isChatAvailable = false;
 				invocation.notifyToolSpecificDataChanged();
 			}
+			this._logService.debug(`[AgentHost] Skipping subagent observation for tool call ${toolCallId} (${toolCall.toolName}): no subagent tool kind and no child chat in catalog.`);
 			return;
 		}
 		const prepared = toolCallStateToPreparedInvocation(toolCall, opts.backendSession, this._config.connectionAuthority, opts.sessionResource.authority, undefined, this._config.connection.resourceUris);

@@ -1226,8 +1226,10 @@ export class ChatSubagentContentPart extends ChatThinkingStyleContentPart implem
 		// Track tool state for title updates and auto-expand/collapse on confirmation
 		this.trackToolState(toolInvocation);
 
-		// Render immediately only if already expanded or has been expanded before
-		if (this.isExpanded() || this.hasExpandedOnce) {
+		// Render immediately if already expanded, has been expanded before, or the subagent is still
+		// active — a running subagent shows its tool calls in the working area even while collapsed,
+		// otherwise its tool calls stream invisibly until the user expands the pill.
+		if (this.isExpanded() || this.hasExpandedOnce || this.isActive) {
 			const part = this.createToolPart(toolInvocation, codeBlockStartIndex);
 			this.appendToolPartToDOM(part, toolInvocation);
 		} else {

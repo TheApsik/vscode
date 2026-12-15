@@ -757,11 +757,13 @@ function isSameMcpAppData(a: ChatMcpAppData | undefined, b: ChatMcpAppData | und
  * Known tool names that spawn subagent sessions. Used as a client-side
  * fallback when the server hasn't set `_meta.toolKind` (e.g. sessions
  * restored by an older server version that didn't carry `_meta`).
+ * Names are compared case-insensitively because providers vary in casing
+ * (for example Claude's `Task`/`Agent`).
  */
-const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['task']);
+const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['task', 'agent', 'runsubagent']);
 
 export function isSubagentToolName(toolName: string): boolean {
-	return SUBAGENT_TOOL_NAMES.has(toolName);
+	return SUBAGENT_TOOL_NAMES.has(toolName.toLowerCase());
 }
 
 /**
