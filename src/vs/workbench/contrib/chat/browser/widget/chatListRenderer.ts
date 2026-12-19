@@ -5229,6 +5229,16 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 		}
 	}
 
+	/** Whether the response holds the parent subagent tool that spawned the subagent with the given id. */
+	private hasParentSubagentToolInResponse(subagentId: string, context: IChatContentPartRenderContext, templateData: IChatListItemTemplate): boolean {
+		if (!isResponseVM(context.element)) {
+			return false;
+		}
+		const parts = templateData.renderedContent ?? context.element.response.value;
+		return parts.some(part => (part.kind === 'toolInvocation' || part.kind === 'toolInvocationSerialized')
+			&& isParentSubagentTool(part) && part.toolCallId === subagentId);
+	}
+
 	private handleSubagentToolGrouping(toolInvocation: IChatToolInvocation | IChatToolInvocationSerialized, subagentId: string, context: IChatContentPartRenderContext, templateData: IChatListItemTemplate, codeBlockStartIndex: number, batchedSubagentParts?: Set<ChatSubagentContentPart>): IChatContentPart {
 		const lastSubagent = this.getSubagentPart(templateData.renderedParts, subagentId);
 		if (lastSubagent) {
@@ -5886,8 +5896,11 @@ export class ChatListItemRenderer extends Disposable implements ITreeRenderer<Ch
 
 		// Subagent tools are grouped into their own block, so unlike a tool that joins the parent's flow
 		// they must not end the thinking part the parent keeps streaming alongside a background subagent.
+		// Grouping only applies when the response also holds the parent subagent tool that spawned the
+		// subagent; in a subagent's own session (created by RunSubagentTool) there is no parent tool in
+		// the response, so its tools render as regular tool rows instead of a collapsed empty card.
 		const subagentId = getSubagentId(toolInvocation);
-		if (subagentId && isResponseVM(context.element)) {
+		if (subagentId && isResponseVM(context.element) && this.hasParentSubagentToolInResponse(subagentId, context, templateData)) {
 			toolInvocation.isAttachedToThinking = false;
 			return this.handleSubagentToolGrouping(toolInvocation, subagentId, context, templateData, codeBlockStartIndex, batchedSubagentParts);
 		}
