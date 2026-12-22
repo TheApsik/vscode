@@ -785,7 +785,17 @@ export function findRepeatingTail(text: string): IRepeatingTail | null {
 	}
 
 	const partial = accepted < n ? z[accepted] : 0;
-	const start = n - accepted - partial;
+	let start = n - accepted - partial;
+	// The Z-algorithm's `partial` extension may pull in trailing characters
+	// of the preceding (non-repeating) text when they happen to match the
+	// end of the period — e.g. the ". " after the last intro sentence
+	// matches the period's trailing ". ". Trim the head of the tail while
+	// it is not aligned with the period's start, so the highlight begins
+	// exactly at the first full repetition instead of overlapping the
+	// previous sentence by a few characters.
+	while (start > 0 && ((n - start) % basePeriod) !== 0) {
+		start++;
+	}
 	const tailLength = n - start;
 	return { start, period: basePeriod, count: Math.max(1, Math.floor(tailLength / basePeriod)) };
 }

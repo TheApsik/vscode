@@ -43,12 +43,30 @@ suite('ChatRepetitionMonitor', () => {
 			const tail = findRepeatingTail(text);
 			assert.ok(tail, 'expected a repeating tail');
 			assert.strictEqual(tail!.period, unit.length);
-			// The tail starts at (or within one partial char of) the first repeated
-			// unit; the algorithm may fold a trailing partial block of the prefix
-			// into the tail.
-			assert.ok(tail!.start >= prefix.length - 1 && tail!.start <= prefix.length, `expected start near ${prefix.length}, got ${tail!.start}`);
+			// The tail starts exactly at the first repeated unit: the Z
+			// algorithm's partial extension must not pull in the trailing
+			// characters of the preceding text that happen to match the
+			// period's tail.
+			assert.strictEqual(tail!.start, prefix.length, `expected start at ${prefix.length}, got ${tail!.start}`);
 			// The tail covers the full repeated content.
 			assert.ok(text.length - tail!.start >= repeat(unit, 6).length - 1, `expected tail to cover the repeated content, got ${text.length - tail!.start}`);
+		});
+
+		test('tail starts exactly at the first repeated sentence after intro sentences', () => {
+			// Regression: the intro's trailing ". " matches the period's
+			// trailing ". ", so the partial extension folded two characters
+			// of the previous sentence into the frame.
+			const intro = [
+				'Wstępne zdanie numer 1, różne od powtarzanego, aby powtórzenie zaczęło się dopiero po kilku zdaniach.',
+				'Wstępne zdanie numer 2, różne od powtarzanego, aby powtórzenie zaczęło się dopiero po kilku zdaniach.',
+				'Wstępne zdanie numer 3, różne od powtarzanego, aby powtórzenie zaczęło się dopiero po kilku zdaniach.',
+			].join(' ');
+			const unit = 'To jest zdanie powtarzane przez fake LLM, aby przetestować obsługę powtarzającego się kontekstu i strumieniowania. ';
+			const text = intro + ' ' + repeat(unit, 10);
+			const tail = findRepeatingTail(text);
+			assert.ok(tail, 'expected a repeating tail');
+			assert.strictEqual(tail!.start, intro.length + 1, `expected start at ${intro.length + 1}, got ${tail!.start}`);
+			assert.strictEqual(text.slice(tail!.start, tail!.start + 2), 'To');
 		});
 
 		test('does not report short stuttering as a meaningful period', () => {
