@@ -59,6 +59,12 @@ export class ChatAttachmentModel extends Disposable {
 				this.addContext(context);
 			}
 			return;
+		} else if (/\.(mp4|webm)$/i.test(uri.path)) {
+			const context = await this.asVideoVariableEntry(uri);
+			if (context) {
+				this.addContext(context);
+			}
+			return;
 		} else if (uri.scheme === Schemas.vscodeBrowser) {
 			const entry = await this.chatAttachmentResolveService.resolveEditorAttachContext({ resource: uri });
 			if (entry) {
@@ -200,6 +206,16 @@ export class ChatAttachmentModel extends Disposable {
 			if (extractedImages) {
 				return await this.chatAttachmentResolveService.resolveImageEditorAttachContext(uri, extractedImages);
 			}
+		}
+
+		return undefined;
+	}
+
+	// Gets a video variable for a given file URI, reading its bytes so the
+	// attachment is delivered inline (base64) rather than as a bare path.
+	async asVideoVariableEntry(uri: URI): Promise<IChatRequestVariableEntry | undefined> {
+		if (uri.scheme === Schemas.file && await this.fileService.canHandleResource(uri)) {
+			return await this.chatAttachmentResolveService.resolveVideoEditorAttachContext(uri);
 		}
 
 		return undefined;
