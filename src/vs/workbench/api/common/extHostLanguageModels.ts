@@ -211,7 +211,7 @@ export class ExtHostLanguageModels implements ExtHostLanguageModelsShape {
 			if (m.capabilities.editTools) {
 				checkProposedApiEnabled(data.extension, 'chatProvider');
 			}
-			if (m.capabilities.apiType !== undefined || m.capabilities.adaptiveThinking !== undefined) {
+			if (m.capabilities.apiType !== undefined || m.capabilities.adaptiveThinking !== undefined || m.capabilities.video !== undefined) {
 				checkProposedApiEnabled(data.extension, 'languageModelCapabilities');
 			}
 
@@ -268,6 +268,7 @@ export class ExtHostLanguageModels implements ExtHostLanguageModelsShape {
 					promo: m.promo,
 					capabilities: m.capabilities ? {
 						vision: m.capabilities.imageInput,
+						video: m.capabilities.video,
 						editTools: m.capabilities.editTools,
 						apiType: m.capabilities.apiType === undefined ? undefined : apiTypesFromApi.get(m.capabilities.apiType),
 						adaptiveThinking: m.capabilities.adaptiveThinking,
@@ -510,6 +511,7 @@ export class ExtHostLanguageModels implements ExtHostLanguageModelsShape {
 				editToolsHint: model.metadata.capabilities?.editTools,
 				apiType: model.metadata.capabilities?.apiType === undefined ? undefined : apiTypesToApi[model.metadata.capabilities.apiType],
 				supportsAdaptiveThinking: model.metadata.capabilities?.adaptiveThinking,
+				supportsVideo: model.metadata.capabilities?.video,
 			},
 			maxInputTokens: model.metadata.maxInputTokens,
 			countTokens(text, token) {

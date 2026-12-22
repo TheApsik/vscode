@@ -18,6 +18,8 @@ declare module 'vscode' {
 		readonly apiType?: LanguageModelChatApiType;
 		/** Whether a Messages API model accepts adaptive thinking, including thinking from earlier user turns. */
 		readonly adaptiveThinking?: boolean;
+		/** Whether video input is supported by the model. */
+		readonly video?: boolean;
 	}
 
 	export interface LanguageModelChat {
@@ -42,6 +44,8 @@ declare module 'vscode' {
 			readonly apiType?: LanguageModelChatApiType;
 			/** Whether this Messages API model supports adaptive thinking. */
 			readonly supportsAdaptiveThinking?: boolean;
+			/** Whether the model supports video input. */
+			readonly supportsVideo?: boolean;
 		};
 	}
 }
