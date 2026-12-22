@@ -15318,6 +15318,10 @@ export class AgentService extends Disposable implements IAgentService {
 			if (sanitized.type === MessageAttachmentKind.EmbeddedResource) {
 				const bytes = decodeBase64(sanitized.data).buffer;
 				const basename = this._attachmentBasename(sanitized.label, sanitized.contentType);
+				// [VIDEO-DEBUG] EmbeddedResource -> on-disk snapshot (the first path conversion).
+				if (sanitized.displayKind === 'video' || (sanitized.contentType?.startsWith('video/') ?? false)) {
+					this._logService.info(`[AgentService] [VIDEO-DEBUG] EmbeddedResource -> snapshot label=${sanitized.label} displayKind=${sanitized.displayKind} contentType=${sanitized.contentType} bytes=${bytes.byteLength} basename=${basename} root=${roots.write.toString()}`);
+				}
 				return this._writeAndRewrite(sanitized, bytes, basename, roots.write, sanitized.contentType);
 			}
 			if (sanitized.type === MessageAttachmentKind.Resource) {
@@ -15329,9 +15333,16 @@ export class AgentService extends Disposable implements IAgentService {
 				}
 				if (this._isRewritableAttachment(sanitized, roots.known)) {
 					const originalUri = URI.parse(sanitized.uri);
+					// [VIDEO-DEBUG] Resource rewrite: pasted video files land here when no bytes were embedded.
+					if (sanitized.displayKind === 'video') {
+						this._logService.info(`[AgentService] [VIDEO-DEBUG] Resource rewrite candidate label=${sanitized.label} uri=${sanitized.uri} scheme=${originalUri.scheme}`);
+					}
 					// If the attachment references a file that already exists on the agent
 					// host side, leave it untouched rather than snapshotting a client copy (#319314).
 					if (originalUri.scheme === Schemas.file && await this._fileExistsSafe(originalUri)) {
+						if (sanitized.displayKind === 'video') {
+							this._logService.warn(`[AgentService] [VIDEO-DEBUG] Resource file already exists on host; NOT snapshotting, leaving bare path uri=${sanitized.uri}`);
+						}
 						return sanitized;
 					}
 
@@ -15408,6 +15419,10 @@ export class AgentService extends Disposable implements IAgentService {
 		const id = generateUuid();
 		const target = joinPath(attachmentsRoot, id, basename);
 		await this._fileService.writeFile(target, VSBuffer.wrap(bytes));
+		// [VIDEO-DEBUG] Snapshot written; downstream providers only see this Resource now.
+		if (original.displayKind === 'video') {
+			this._logService.info(`[AgentService] [VIDEO-DEBUG] snapshot written label=${original.label} displayKind=${original.displayKind} contentType=${contentType} bytes=${bytes.byteLength} target=${target.toString()}`);
+		}
 		const rewritten: MessageResourceAttachment = {
 			type: MessageAttachmentKind.Resource,
 			uri: target.toString(),

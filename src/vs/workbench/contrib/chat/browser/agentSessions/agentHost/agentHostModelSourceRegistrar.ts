@@ -129,7 +129,7 @@ interface IByokVendorModelSources {
 	 * why it can't and the model keeps using the bridge. `signsIn` says whether
 	 * the group's credential is a Microsoft account's token.
 	 */
-	resolve(group: ILanguageModelsProviderGroup, metadata: IByokModelMetadata, signsIn: boolean): IByokVendorModelResolution;
+	resolve(group: ILanguageModelsProviderGroup, metadata: IByokModelMetadata, signsIn: boolean, logService?: ILogService): IByokVendorModelResolution;
 }
 
 /** What a model source entry is made from of the metadata a vendor's provider lists a model with. */
@@ -204,8 +204,10 @@ class ByokModelRoutes {
 }
 
 /** Resolves a model configured in the group's `models`, by the URL rules of the vendor's provider. */
-function resolveConfiguredModel(group: ILanguageModelsProviderGroup, metadata: IByokModelMetadata, resolveEndpoint: (settings: ICustomEndpointModelSettings) => CustomEndpointRuntimeEndpointResolution): IByokVendorModelResolution {
+function resolveConfiguredModel(group: ILanguageModelsProviderGroup, metadata: IByokModelMetadata, resolveEndpoint: (settings: ICustomEndpointModelSettings) => CustomEndpointRuntimeEndpointResolution, logService?: ILogService): IByokVendorModelResolution {
 	const settings = findCustomEndpointModelSettings(group, metadata.id);
+	// [VIDEO-DEBUG] Did the raw chatLanguageModels.json entry carry video?
+	logService?.info(`[VIDEO-DEBUG] resolveConfiguredModel group=${group.name} metadata.id=${metadata.id} settings=${JSON.stringify(settings ?? null)}`);
 	if (!settings) {
 		return { bridgeReason: 'notConfigured' };
 	}
@@ -229,13 +231,13 @@ function getReasoningEfforts(metadata: IByokModelMetadata): string[] | undefined
  * request settings, such as thinking budgets and output caps.
  */
 const byokVendorModelSources: readonly IByokVendorModelSources[] = [
-	{ vendor: CUSTOM_ENDPOINT_BYOK_VENDOR, requiresKey: false, listsConfiguredModel: () => true, resolve: (group, metadata) => resolveConfiguredModel(group, metadata, resolveCustomEndpointRuntimeEndpoint) },
-	{ vendor: 'customoai', requiresKey: false, listsConfiguredModel: () => true, resolve: (group, metadata) => resolveConfiguredModel(group, metadata, resolveCustomOAIRuntimeEndpoint) },
+	{ vendor: CUSTOM_ENDPOINT_BYOK_VENDOR, requiresKey: false, listsConfiguredModel: () => true, resolve: (group, metadata, _signsIn, logService) => resolveConfiguredModel(group, metadata, resolveCustomEndpointRuntimeEndpoint, logService) },
+	{ vendor: 'customoai', requiresKey: false, listsConfiguredModel: () => true, resolve: (group, metadata, _signsIn, logService) => resolveConfiguredModel(group, metadata, resolveCustomOAIRuntimeEndpoint, logService) },
 	{
 		vendor: 'azure', requiresKey: true, signsInWithoutKey: true,
 		// The provider fails to list a group with a model whose URL it can't resolve.
 		listsConfiguredModel: (id, url) => resolveAzureModelUrl(id, url) !== undefined,
-		resolve: (group, metadata, signsIn) => resolveConfiguredModel(group, metadata, settings => resolveAzureRuntimeEndpoint(metadata.id, settings, signsIn)),
+		resolve: (group, metadata, signsIn, logService) => resolveConfiguredModel(group, metadata, settings => resolveAzureRuntimeEndpoint(metadata.id, settings, signsIn), logService),
 	},
 	{ vendor: 'openai', requiresKey: true, resolve: (_group, metadata) => resolveListedModel(getOpenAIByokEndpoint(!!getReasoningEfforts(metadata)?.length), metadata) },
 	{ vendor: 'anthropic', requiresKey: true, resolve: (_group, metadata) => resolveListedModel(ANTHROPIC_BYOK_ENDPOINT, metadata) },
@@ -425,7 +427,7 @@ export function getByokModelSources(languageModelsService: ILanguageModelsServic
 			const models: IByokEndpointModel[] = [];
 			const identifiers = new Map<string, string>();
 			for (const [identifier, metadata] of uniqueModels) {
-				const resolution = vendorSources.resolve(configured, metadata, signsIn);
+				const resolution = vendorSources.resolve(configured, metadata, signsIn, logService);
 				const model = resolution.endpoint && toByokEndpointModel(identifier, metadata, resolution);
 				let bridgeReason: ByokModelRoute;
 				if (!resolution.endpoint) {

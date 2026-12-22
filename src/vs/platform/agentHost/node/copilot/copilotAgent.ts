@@ -5856,6 +5856,8 @@ export class CopilotAgent extends Disposable implements IAgent {
 			return;
 		}
 		this._byokModels = this._byokBridgeRegistry.getModels().map((m): IAgentModelInfo => {
+			// [VIDEO-DEBUG] BYOK bridge row: did the renderer report supportsVideo?
+			this._logService.info(`[Copilot] [VIDEO-DEBUG] BYOK bridge model vendor=${m.vendor} id=${m.id} name=${m.name} supportsVision=${m.supportsVision} supportsVideo=${m.supportsVideo} modelIdentifier=${m.modelIdentifier}`);
 			const byokMeta = createAgentModelByokMeta(m.modelIdentifier);
 			const thinkingLevel = this._createThinkingLevelConfigSchemaProperty(m.supportedReasoningEfforts, m.defaultReasoningEffort, m.id);
 			return {
@@ -6033,6 +6035,10 @@ export class CopilotAgent extends Disposable implements IAgent {
 	private _getModelSourceRows(): IAgentModelInfo[] {
 		// A draining source's models are withdrawn from the catalog; only turns already running on them continue.
 		return this._modelSourceModels.filter(candidate => !candidate.draining).map(({ id, modelSourceId, model }): IAgentModelInfo => {
+			// [VIDEO-DEBUG] Model source row: did the definition carry video?
+			if (model.video !== undefined || model.vision) {
+				this._logService.info(`[Copilot] [VIDEO-DEBUG] _getModelSourceRows id=${id} vision=${model.vision} video=${model.video} aliases=${JSON.stringify(model.aliases ?? [])}`);
+			}
 			const thinkingLevel = this._createThinkingLevelConfigSchemaProperty(model.reasoningEfforts, model.defaultReasoningEffort, model.id);
 			// The alias is the model's bridge selection id, which is its window language model identifier
 			// (`getByokLmAgentModelId`). Clients match the model to the user's BYOK model by it, as they do its bridged copy.

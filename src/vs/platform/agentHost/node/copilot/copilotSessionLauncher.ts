@@ -1038,6 +1038,10 @@ export async function synthesizeByokSessionConfig(
 		baseUrl: handle.providerBaseUrl(vendor),
 		bearerToken: `${handle.nonce}.${sessionId}`,
 	}));
+	// [VIDEO-DEBUG] BYOK models reaching the runtime, with their capability flags.
+	for (const m of byokModels) {
+		logService.info(`[Copilot:${sessionId}] [VIDEO-DEBUG] BYOK model vendor=${m.vendor} id=${m.id} selectionId=${getByokLmSelectionModelId(m)} supportsVision=${m.supportsVision} supportsVideo=${m.supportsVideo} modelIdentifier=${m.modelIdentifier}`);
+	}
 	const models: ProviderModelConfig[] = byokModels.map(m => ({
 		id: getByokLmSelectionModelId(m),
 		provider: m.vendor,

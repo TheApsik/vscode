@@ -8891,15 +8891,25 @@ export class CopilotAgentSession extends Disposable {
 			return undefined;
 		}
 		if (attachment.type === MessageAttachmentKind.EmbeddedResource) {
+			// [VIDEO-DEBUG] EmbeddedResource reaching the SDK directly (not rewritten to a snapshot).
+			if (attachment.displayKind === 'video' || attachment.contentType.startsWith('video/')) {
+				this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] EmbeddedResource -> SDK blob label=${attachment.label} displayKind=${attachment.displayKind} contentType=${attachment.contentType} dataBase64Chars=${attachment.data.length}`);
+			}
 			return { sdkAttachment: { type: 'blob' as const, data: attachment.data, mimeType: attachment.contentType, displayName: attachment.label } };
 		}
 		if (attachment.type !== MessageAttachmentKind.Resource || attachment.displayKind === 'skill') {
+			if (attachment.type === MessageAttachmentKind.Resource && attachment.displayKind === 'video') {
+				this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] video Resource dropped in _toSdkAttachment (type=${attachment.type} displayKind=${attachment.displayKind} uri=${attachment.uri})`);
+			}
 			return undefined;
 		}
 		const uri = URI.parse(attachment.uri);
 		const path = this._sdkAttachmentPath(uri);
 		const displayName = attachment.label ?? path;
 		const isSnapshot = isHostSnapshotAttachment(attachment);
+		if (attachment.displayKind === 'video') {
+			this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] _toSdkAttachment video Resource label=${attachment.label} uri=${attachment.uri} sdkPath=${path} isSnapshot=${isSnapshot} hasSelection=${!!attachment.selection} meta=${JSON.stringify(attachment._meta ?? null)}`);
+		}
 
 		// Verified host-created snapshots are delivered inline as `blob` attachments only when the
 		// effective sandbox policy makes the session attachments folder unreadable, so the runtime's
@@ -8908,7 +8918,7 @@ export class CopilotAgentSession extends Disposable {
 		if (!attachment.selection && isSnapshot) {
 			// [VIDEO-DEBUG] Snapshot path: log whether a video snapshot is inlined or degrades to a file reference.
 			if (attachment.displayKind === 'video') {
-				this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] snapshot video ${uri.toString()} displayKind=${attachment.displayKind} meta=${JSON.stringify(readHostSnapshotAttachmentMeta(attachment) ?? null)}`);
+				this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] snapshot video ${uri.toString()} displayKind=${attachment.displayKind} meta=${JSON.stringify(readHostSnapshotAttachmentMeta(attachment) ?? null)} withinAttachmentsDir=${await this._isWithinSessionAttachmentDirectory(uri)}`);
 			}
 			const inlineBlob = await this._tryInlineHostSnapshot(attachment, uri, displayName);
 			if (inlineBlob) {
@@ -8951,6 +8961,10 @@ export class CopilotAgentSession extends Disposable {
 			return { sdkAttachment: { type: 'file' as const, path, displayName }, readonlySnapshotPath };
 		}
 		const type = attachment.displayKind === 'directory' ? 'directory' : 'file';
+		// [VIDEO-DEBUG] Final fallback: this is the exact place a video becomes a bare file path.
+		if (attachment.displayKind === 'video') {
+			this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] video fell through to type:'${type}' path=${path} isSnapshot=${isSnapshot}`);
+		}
 		return { sdkAttachment: { type, path, displayName }, readonlySnapshotPath };
 	}
 
@@ -8981,7 +8995,11 @@ export class CopilotAgentSession extends Disposable {
 	 * unreadable on disk, or outside inline size/MIME limits.
 	 */
 	private async _tryInlineHostSnapshot(attachment: MessageResourceAttachment, uri: URI, displayName: string): Promise<CopilotSdkAttachment | undefined> {
-		if (attachment.displayKind === 'directory' || !(await this._isWithinSessionAttachmentDirectory(uri))) {
+		const withinAttachmentsDir = await this._isWithinSessionAttachmentDirectory(uri);
+		if (attachment.displayKind === 'directory' || !withinAttachmentsDir) {
+			if (attachment.displayKind === 'video') {
+				this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] _tryInlineHostSnapshot early return: directory=${attachment.displayKind === 'directory'} withinAttachmentsDir=${withinAttachmentsDir} uri=${uri.toString()}`);
+			}
 			return undefined;
 		}
 		const metaContentType = normalizeAttachmentMimeType(readHostSnapshotAttachmentMeta(attachment)?.contentType);
@@ -8990,6 +9008,9 @@ export class CopilotAgentSession extends Disposable {
 		const declaredMime = metaContentType ?? detectedMediaMime ?? nativeDocMime;
 		const isBinaryImage = declaredMime !== undefined && COPILOT_SDK_BINARY_IMAGE_MIME_TYPES.has(declaredMime);
 		const isVideo = declaredMime !== undefined && COPILOT_SDK_VIDEO_MIME_TYPES.has(declaredMime);
+		if (attachment.displayKind === 'video') {
+			this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] _tryInlineHostSnapshot metaContentType=${metaContentType} detectedMediaMime=${detectedMediaMime} nativeDocMime=${nativeDocMime} declaredMime=${declaredMime} isVideo=${isVideo} isPathUnreadable=${this._sandbox.isPathUnreadable(uri)}`);
+		}
 		// Video has no readable-by-runtime fallback: a `type: 'file'` attachment
 		// reaches the model as a bare path, so inline video snapshots
 		// unconditionally (the snapshot is still a verified, containment-checked
@@ -9009,12 +9030,18 @@ export class CopilotAgentSession extends Disposable {
 				? COPILOT_SDK_NATIVE_DOCUMENT_BLOB_MAX_BYTES
 				: COPILOT_SDK_INLINE_TEXT_BLOB_MAX_BYTES;
 			if (typeof stat.size === 'number' && stat.size > maxBytes) {
+				if (attachment.displayKind === 'video') {
+					this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] video snapshot ${uri.toString()} size=${stat.size} exceeds maxBytes=${maxBytes}; keeping file reference`);
+				}
 				this._logService.warn(`[Copilot:${this.sessionId}] Host snapshot ${uri.toString()} (${stat.size} bytes) exceeds inline blob limit (${maxBytes} bytes); keeping file reference`);
 				return undefined;
 			}
 			const content = await this._fileService.readFile(uri, { limits: { size: maxBytes } });
 			const bytes = content.value;
 			if (bytes.byteLength > maxBytes) {
+				if (attachment.displayKind === 'video') {
+					this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] video snapshot read ${bytes.byteLength} bytes exceeds maxBytes=${maxBytes}; keeping file reference`);
+				}
 				return undefined;
 			}
 			let mimeType: string | undefined;
@@ -9027,6 +9054,9 @@ export class CopilotAgentSession extends Disposable {
 			} else if (declaredMime === undefined && isUtf8TextBytes(bytes.buffer)) {
 				mimeType = 'text/plain';
 			} else {
+				if (attachment.displayKind === 'video') {
+					this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] video snapshot mime resolution failed: declaredMime=${declaredMime} isVideo=${isVideo}; keeping file reference`);
+				}
 				return undefined;
 			}
 			return {
@@ -9036,6 +9066,9 @@ export class CopilotAgentSession extends Disposable {
 				displayName,
 			};
 		} catch (err) {
+			if (attachment.displayKind === 'video') {
+				this._logService.warn(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] _tryInlineHostSnapshot threw for video ${uri.toString()}: ${getErrorMessage(err)}`);
+			}
 			this._logService.warn(`[Copilot:${this.sessionId}] Failed to inline host snapshot ${uri.toString()}: ${getErrorMessage(err)}`);
 			return undefined;
 		}
