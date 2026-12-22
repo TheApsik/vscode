@@ -183,7 +183,7 @@ suite('ChatThinkingContentPart', () => {
 			onDidChange: Event.None,
 			maxDetected: undefined,
 			setLength: () => { },
-			remove: () => { },
+			clearForSession: () => { },
 			isSessionRepeating: () => false,
 		});
 	});

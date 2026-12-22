@@ -63,6 +63,14 @@ export interface IChatRepetitionWarningService {
 	 * parent's input. `repetitionType` distinguishes text from tool repetition.
 	 */
 	setLength(key: object, length: number | undefined, sessionResource: URI, parentSessionResource?: URI, repetitionType?: 'text' | 'tool'): void;
+	/**
+	 * Drops every reported length for the given session (and its subagents),
+	 * regardless of which monitor key reported it. Used when a response
+	 * completes: parts may still report stale lengths while their `isComplete`
+	 * flag has not yet flipped (the view model is rebuilt from the response
+	 * model), so per-key removal is not sufficient.
+	 */
+	clearForSession(sessionResource: URI): void;
 	/** Removes a monitor's reported length. */
 	remove(key: object): void;
 	/**
@@ -111,6 +119,21 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 		this._recomputeMax();
 	}
 
+	clearForSession(sessionResource: URI): void {
+		const toRemove: object[] = [];
+		for (const [key, state] of this._lengths) {
+			if (isEqual(state.sessionResource, sessionResource) || (state.parentSessionResource && isEqual(state.parentSessionResource, sessionResource))) {
+				toRemove.push(key);
+			}
+		}
+		if (toRemove.length === 0) {
+			return;
+		}
+		for (const key of toRemove) {
+			this.remove(key);
+		}
+	}
+
 	remove(key: object): void {
 		const state = this._lengths.get(key);
 		if (!this._lengths.delete(key)) {
@@ -156,12 +179,21 @@ class ChatRepetitionWarningService extends Disposable implements IChatRepetition
 				max = state;
 			}
 		}
-		if (max?.length === this._maxDetected?.length && max?.sessionResource.toString() === this._maxDetected?.sessionResource.toString()
-			&& (max?.parentSessionResource?.toString() ?? '') === (this._maxDetected?.parentSessionResource?.toString() ?? '')) {
+		// Compare by identity as well as by value: a cleared detection for
+		// one session must fire even when another session reports the same
+		// length, and a re-registered length must fire when the previous
+		// max was dropped and re-added.
+		if (max === this._maxDetected) {
 			return;
 		}
+		const changed = max?.length !== this._maxDetected?.length
+			|| max?.sessionResource.toString() !== this._maxDetected?.sessionResource.toString()
+			|| (max?.parentSessionResource?.toString() ?? '') !== (this._maxDetected?.parentSessionResource?.toString() ?? '')
+			|| max?.repetitionType !== this._maxDetected?.repetitionType;
 		this._maxDetected = max;
-		this._onDidChange.fire(max);
+		if (changed) {
+			this._onDidChange.fire(max);
+		}
 	}
 }
 

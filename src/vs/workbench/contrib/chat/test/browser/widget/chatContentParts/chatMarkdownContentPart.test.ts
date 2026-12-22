@@ -285,6 +285,7 @@ suite('ChatMarkdownContentPart', () => {
 			onDidChange: Event.None,
 			maxDetected: undefined,
 			setLength: () => { },
+			clearForSession: () => { },
 			remove: () => { },
 			isSessionRepeating: () => false,
 		});

@@ -221,6 +221,12 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 		}
 		if (response.isComplete) {
 			this._clearToolHistory(model);
+			// Clear by session, not by the model key alone: content parts may
+			// still report stale lengths for the completed response while
+			// their `isComplete` flag has not flipped yet (the view model is
+			// rebuilt from the response model), and those stale reports would
+			// otherwise keep the warning notification up after Stop.
+			this._warningService.clearForSession(model.sessionResource);
 			this._warningService.setLength(key, undefined, model.sessionResource, model.parentSessionResource);
 			return;
 		}
