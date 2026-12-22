@@ -587,6 +587,8 @@ function getLatestCompactionMessageIndex(messages: readonly Raw.ChatMessage[]): 
 type RawDocumentContentPart = Extract<Raw.ChatCompletionContentPart, { type: Raw.ChatCompletionContentPartKind.Document }>;
 
 function rawDocumentToResponsesInputFile(part: RawDocumentContentPart): OpenAI.Responses.ResponseInputFile | undefined {
+	// [VIDEO-DEBUG] Raw -> Responses wire: which document media types reach the server?
+	console.log(`[VIDEO-DEBUG] rawDocumentToResponsesInputFile mediaType=${part.documentData.mediaType} dataChars=${part.documentData.data.length}`);
 	const extension = part.documentData.mediaType === 'application/pdf'
 		? '.pdf'
 		: part.documentData.mediaType === 'video/mp4'
@@ -614,6 +616,7 @@ function rawContentToResponsesContent(part: Raw.ChatCompletionContentPart): Resp
 		case Raw.ChatCompletionContentPartKind.Image:
 			return { type: 'input_image', detail: part.imageUrl.detail || 'auto', image_url: part.imageUrl.url };
 		case Raw.ChatCompletionContentPartKind.Document:
+			console.log(`[VIDEO-DEBUG] rawContentToResponsesContent Document mediaType=${part.documentData.mediaType}`);
 			return rawDocumentToResponsesInputFile(part);
 		case Raw.ChatCompletionContentPartKind.Opaque: {
 			const maybeCast = part.value as ResponsesConvertibleContent;

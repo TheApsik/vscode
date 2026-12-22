@@ -90,6 +90,7 @@ export class LanguageModelAccessPrompt extends PromptElement<Props> {
 						// prompt-tsx has no Video element; Document carries generic
 						// binary (data + mediaType) and responsesApi forwards video/*
 						// documents as `input_file` data URLs for OpenAI-compatible servers.
+						console.log(`[VIDEO-DEBUG] LanguageModelAccessPrompt: video DataPart mimeType=${part.mimeType} bytes=${part.data.length} -> <Document mediaType=${part.mimeType}>`);
 						chatMessages.push(<UserMessage priority={0}><Document data={Buffer.from(part.data).toString('base64')} mediaType={part.mimeType} /></UserMessage>);
 					} else if (part instanceof vscode.LanguageModelTextPart) {
 						chatMessages.push(<UserMessage name={message.name}>{part.value}</UserMessage>);

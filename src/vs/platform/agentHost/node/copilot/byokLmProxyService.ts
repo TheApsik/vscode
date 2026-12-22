@@ -301,6 +301,12 @@ export class ByokLmProxyService extends LoopbackProxyServer<ByokLmProxyState> im
 					? { ...body, previous_response_id: undefined }
 					: body);
 
+		// [VIDEO-DEBUG] Runtime -> proxy: which content part types did the Copilot runtime send?
+		{
+			const inputParts = Array.isArray(bridgeBody.input) ? bridgeBody.input.flatMap((item: { readonly content?: readonly { readonly type?: string }[] }) => item.content?.map(c => c.type) ?? []) : ['(string input)'];
+			const videoParts = inputParts.filter(type => type === 'input_video');
+			this._logService.info(`[${PROXY_USER_FACING_NAME}] [VIDEO-DEBUG] Session ${sessionId}: ${vendor}/${bridgeBody.model} input content types=${JSON.stringify(inputParts)} input_video count=${videoParts.length}`);
+		}
 		let bridgeRequest;
 		try {
 			bridgeRequest = responsesRequestToBridge(vendor, bridgeBody);

@@ -9331,8 +9331,11 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 
 	private _toVideoAttachment(v: IVideoVariableEntry, sessionResource: URI, range?: MessageAttachment['range']): MessageAttachment | undefined {
 		const buffer = coerceImageBuffer(v.value);
+		// [VIDEO-DEBUG] Renderer -> AHP: did the paste/file entry actually carry bytes?
+		this._logService.info(`[VIDEO-DEBUG] _toVideoAttachment name=${v.name} mimeType=${v.mimeType ?? 'undefined'} hasBuffer=${!!buffer} bufferBytes=${buffer?.byteLength ?? 0} references=${v.references?.length ?? 0}`);
 		if (buffer) {
 			const contentType = isAttachableVideoMimeType(v.mimeType) ? v.mimeType as string : 'video/mp4';
+			this._logService.info(`[VIDEO-DEBUG] _toVideoAttachment: embedding as EmbeddedResource contentType=${contentType} dataBase64Chars=${encodeBase64(VSBuffer.wrap(buffer)).length}`);
 			const attachment: MessageAttachment = {
 				type: MessageAttachmentKind.EmbeddedResource,
 				label: v.name,

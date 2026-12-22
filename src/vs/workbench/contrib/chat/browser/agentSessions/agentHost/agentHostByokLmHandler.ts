@@ -206,6 +206,8 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 					maxOutputTokens: metadata.maxOutputTokens,
 					supportsVision: !!metadata.capabilities?.vision,
 					supportsVideo: !!metadata.capabilities?.video,
+					// [VIDEO-DEBUG] Which capability flag did the renderer actually report for this BYOK model?
+					...(() => { this._logService.info(`[VIDEO-DEBUG] listModels ${metadata.vendor}/${metadata.id} capabilities=${JSON.stringify(metadata.capabilities ?? null)} supportsVideo=${!!metadata.capabilities?.video}`); return {}; })(),
 					...(supportedReasoningEfforts?.length ? { supportedReasoningEfforts } : {}),
 					...(defaultReasoningEffort !== undefined ? { defaultReasoningEffort } : {}),
 				};
@@ -329,6 +331,8 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 	}
 
 	private _toChatMessageParts(parts: IByokLmContentPart[]): IChatMessagePart[] {
+		// [VIDEO-DEBUG] Bridge -> LM API: which content parts survive translation?
+		this._logService.info(`[VIDEO-DEBUG] _toChatMessageParts input=${JSON.stringify(parts.map(p => p.type === 'text' ? { type: p.type } : { type: p.type, mimeType: p.mimeType, dataChars: p.data.length }))}`);
 		const result: IChatMessagePart[] = [];
 		for (const part of parts) {
 			if (part.type === 'text') {
@@ -343,6 +347,7 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 			} else {
 				// Video travels as a generic data part; converters that support video
 				// (e.g. Gemini inlineData, OpenAI video_url) pick it up by mime type.
+				this._logService.info(`[VIDEO-DEBUG] _toChatMessageParts: data part mimeType=${part.mimeType} bytes=${decodeBase64(part.data).byteLength}`);
 				result.push({ type: 'data', mimeType: part.mimeType, data: decodeBase64(part.data) });
 			}
 		}
