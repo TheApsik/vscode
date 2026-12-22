@@ -132,9 +132,12 @@ export class ChatRepetitionMonitor extends Disposable {
 		// Map the detected tail onto the rendered text. Prefer the rendered
 		// text's own repeating tail (accurate DOM range); fall back to a
 		// proportional mapping when the rendered text is not periodic.
+		// The same guards as for the source tail apply: a rendered tail
+		// from a single repeat (count < MIN_REPETITION_COUNT) must not
+		// highlight everything from its first occurrence.
 		let start = Math.floor(renderedText.length * (sourceTail.start / sourceText.length));
 		const renderedTail = findRepeatingTail(renderedText);
-		if (renderedTail && renderedTail.period >= MIN_PERIOD_LENGTH) {
+		if (renderedTail && renderedTail.period >= MIN_PERIOD_LENGTH && renderedTail.count >= MIN_REPETITION_COUNT) {
 			start = renderedTail.start;
 		}
 		if (start < 0) {
@@ -237,6 +240,22 @@ export class ChatRepetitionMonitor extends Disposable {
 	}
 
 	private applyHighlights(spans: IRepetitionSpan[]): void {
+		// `reapply()` runs on every streaming update while `renderMarkdown()`
+		// rebuilds the DOM underneath us. The previous highlight disposables
+		// may therefore point at detached nodes, whose dispose() is a no-op,
+		// so simply clearing the store would leave the old highlight spans in
+		// the fresh DOM and the next wrap would nest inside them. Strip any
+		// surviving highlight spans from the live DOM first, then re-wrap.
+		// eslint-disable-next-line eslint-js/no-restricted-syntax
+		for (const span of this.root.querySelectorAll(`span.${ChatRepetitionMonitor.SPAN_CLASS}`)) {
+			const parent = span.parentNode;
+			if (!parent) {
+				continue;
+			}
+			const text = this.root.ownerDocument.createTextNode(span.textContent ?? '');
+			parent.replaceChild(text, span);
+			parent.normalize();
+		}
 		this._highlightDisposables.clear();
 		if (spans.length === 0) {
 			return;

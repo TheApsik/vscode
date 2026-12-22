@@ -167,5 +167,39 @@ suite('ChatRepetitionMonitor', () => {
 			assert.strictEqual(detected[detected.length - 1], undefined);
 			monitor.dispose();
 		});
+
+		test('re-applying keeps exactly one highlight span and preserves text', () => {
+			// Streaming re-renders the DOM and re-runs reapply() on every
+			// update; the highlight must not nest inside itself or lose text.
+			const root = document.createElement('div');
+			const text = repeat('abcdefghij ', 40);
+			root.textContent = text;
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.reapply();
+			monitor.reapply();
+			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
+			assert.strictEqual(root.textContent, text);
+			monitor.dispose();
+		});
+
+		test('does not highlight from the first occurrence when rendered tail has count < 3', () => {
+			// Raw text repeats 3 times, rendered text only twice (formatting
+			// stripped): the highlight must not start at the first occurrence.
+			const prefix = 'x'.repeat(100) + ' ';
+			const rawUnit = '**' + 'a'.repeat(200) + '**\n'; // 205 chars
+			const renderedUnit = 'a'.repeat(200) + '\n'; // 201 chars
+			const renderedText = prefix + repeat(renderedUnit, 2);
+			const root = document.createElement('div');
+			root.textContent = renderedText;
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.setRawText(prefix + repeat(rawUnit, 3));
+			monitor.reapply();
+			const span = root.querySelector('span.chat-repeated-segment');
+			assert.ok(span, 'expected a highlight');
+			// The first unit must not be highlighted.
+			assert.ok((span!.textContent ?? '').length < renderedText.length, 'highlight must not cover the whole text');
+			assert.ok(!(span!.textContent ?? '').startsWith(prefix), 'highlight must not start at the prefix');
+			monitor.dispose();
+		});
 	});
 });
