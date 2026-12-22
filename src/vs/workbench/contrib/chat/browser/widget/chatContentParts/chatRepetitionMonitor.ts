@@ -124,7 +124,7 @@ export class ChatRepetitionMonitor extends Disposable {
 		const { text: renderedText } = this.collectTextAndSegments();
 		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
 		const sourceTail = findRepeatingTail(sourceText);
-		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength) {
+		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength || sourceTail.count < MIN_REPETITION_COUNT) {
 			this.applyHighlights([]);
 			this.reportDetectedLength([]);
 			return [];
@@ -439,3 +439,13 @@ export function findRepeatingTail(text: string): IRepeatingTail | null {
  * reported. Filters out short stuttering (e.g. "ababab").
  */
 const MIN_PERIOD_LENGTH = 8;
+
+/**
+ * Minimum number of full repetitions of the period required for a
+ * detection to be reported. A single repeat of a long block (count 2) is
+ * legitimate output — models routinely restate a sentence, echo a snippet,
+ * or emit two similar paragraphs — so requiring at least three repetitions
+ * is what separates a stuck generation loop from normal text. This is
+ * exported for the model-level detector, which applies the same guard.
+ */
+export const MIN_REPETITION_COUNT = 3;

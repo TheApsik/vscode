@@ -11,7 +11,7 @@ import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IChatModel, IChatResponseModel } from '../common/model/chatModel.js';
 import { IChatService, IChatToolInvocation, IChatToolInvocationSerialized, isLegacyChatTerminalToolInvocationData } from '../common/chatService/chatService.js';
 import { ChatConfiguration } from '../common/constants.js';
-import { findRepeatingTail } from './widget/chatContentParts/chatRepetitionMonitor.js';
+import { findRepeatingTail, MIN_REPETITION_COUNT } from './widget/chatContentParts/chatRepetitionMonitor.js';
 import { IChatRepetitionWarningService } from './chatRepetitionWarningService.js';
 
 /**
@@ -242,7 +242,7 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 			return;
 		}
 		const tailLength = text.length - tail.start;
-		if (tail.period < MIN_PERIOD_LENGTH || tailLength < minLength) {
+		if (tail.period < MIN_PERIOD_LENGTH || tailLength < minLength || tail.count < MIN_REPETITION_COUNT) {
 			this._warningService.setLength(key, undefined, model.sessionResource, model.parentSessionResource);
 			return;
 		}

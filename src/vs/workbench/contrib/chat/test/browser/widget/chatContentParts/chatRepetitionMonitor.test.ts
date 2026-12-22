@@ -121,10 +121,26 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.dispose();
 		});
 
+		test('does not flag a long block repeated only once (count 2)', () => {
+			// Two identical 200-char blocks reach the 300-char threshold, but a
+			// single restatement is legitimate output, not a stuck loop.
+			const unit = 'x'.repeat(200) + ' ';
+			const { monitor, detected } = createMonitor(repeat(unit, 2));
+			assert.strictEqual(detected[detected.length - 1], undefined);
+			monitor.dispose();
+		});
+
+		test('flags a long block repeated three or more times', () => {
+			const unit = 'x'.repeat(200) + ' ';
+			const { monitor, detected } = createMonitor(repeat(unit, 3));
+			assert.ok(detected[detected.length - 1], 'expected a detection for count >= 3');
+			monitor.dispose();
+		});
+
 		test('detects when tail meets a custom minLength', () => {
-			// A 100-char unit repeated 2 times = 200 chars total.
+			// A 100-char unit repeated 3 times = 303 chars total.
 			const unit = 'z'.repeat(100) + ' ';
-			const { monitor, detected } = createMonitor(repeat(unit, 2), undefined, 150);
+			const { monitor, detected } = createMonitor(repeat(unit, 3), undefined, 150);
 			assert.ok(detected[detected.length - 1], 'expected a detection with lower minLength');
 			monitor.dispose();
 		});
