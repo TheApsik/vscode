@@ -9263,6 +9263,39 @@ suite('CopilotAgentSession', () => {
 		});
 	});
 
+	test('inlines a snapshotted video as a blob even when sandbox is off', async () => {
+		const snapshotUri = URI.file('/session-data/test-session-1/attachments/id/image-1.webm');
+		const { session, mockSession } = await createAgentSession(disposables, {
+			sessionDataService: createFileSessionDataService(),
+			fileContents: { [snapshotUri.toString()]: 'fake-webm-bytes' },
+			realpath: path => Promise.resolve(path),
+		});
+
+		await session.send('describe this screencast', [{
+			type: MessageAttachmentKind.Resource,
+			label: 'image-1.webm',
+			displayKind: 'video',
+			uri: snapshotUri.toString(),
+			_meta: toHostSnapshotAttachmentMeta('video/webm'),
+		}]);
+
+		// A `type: 'file'` attachment reaches the model as a bare path, so video
+		// snapshots must be inlined as a blob regardless of the sandbox gate.
+		assert.deepStrictEqual({
+			sendRequests: mockSession.sendRequests,
+		}, {
+			sendRequests: [{
+				prompt: 'describe this screencast',
+				attachments: [{
+					type: 'blob',
+					data: Buffer.from('fake-webm-bytes').toString('base64'),
+					mimeType: 'video/webm',
+					displayName: 'image-1.webm',
+				}],
+			}],
+		});
+	});
+
 	function createFileSessionDataService(): ISessionDataService {
 		const base = createSessionDataService();
 		return {

@@ -8971,7 +8971,7 @@ export class CopilotAgentSession extends Disposable {
 	 * unreadable on disk, or outside inline size/MIME limits.
 	 */
 	private async _tryInlineHostSnapshot(attachment: MessageResourceAttachment, uri: URI, displayName: string): Promise<CopilotSdkAttachment | undefined> {
-		if (attachment.displayKind === 'directory' || !this._sandbox.isPathUnreadable(uri) || !(await this._isWithinSessionAttachmentDirectory(uri))) {
+		if (attachment.displayKind === 'directory' || !(await this._isWithinSessionAttachmentDirectory(uri))) {
 			return undefined;
 		}
 		const metaContentType = normalizeAttachmentMimeType(readHostSnapshotAttachmentMeta(attachment)?.contentType);
@@ -8980,6 +8980,14 @@ export class CopilotAgentSession extends Disposable {
 		const declaredMime = metaContentType ?? detectedMediaMime ?? nativeDocMime;
 		const isBinaryImage = declaredMime !== undefined && COPILOT_SDK_BINARY_IMAGE_MIME_TYPES.has(declaredMime);
 		const isVideo = declaredMime !== undefined && COPILOT_SDK_VIDEO_MIME_TYPES.has(declaredMime);
+		// Video has no readable-by-runtime fallback: a `type: 'file'` attachment
+		// reaches the model as a bare path, so inline video snapshots
+		// unconditionally (the snapshot is still a verified, containment-checked
+		// copy under this session's attachments directory). Other media keep the
+		// sandbox-gated behavior so normal sessions still send file paths.
+		if (!isVideo && !this._sandbox.isPathUnreadable(uri)) {
+			return undefined;
+		}
 
 		try {
 			const stat = await this._fileService.stat(uri);
