@@ -121,7 +121,6 @@ export function resolveModelInfo(modelId: string, providerName: string, knownMod
 	if (knownModelInfo?.requestHeaders && Object.keys(knownModelInfo.requestHeaders).length > 0) {
 		modelInfo.requestHeaders = { ...knownModelInfo.requestHeaders };
 	}
-	console.log(`[VIDEO-DEBUG] resolveModelInfo ${providerName}/${modelId} supports.video=${(modelInfo.capabilities.supports as { video?: boolean }).video}`);
 	return modelInfo;
 }
 

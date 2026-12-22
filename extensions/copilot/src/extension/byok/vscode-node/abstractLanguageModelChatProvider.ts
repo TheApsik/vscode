@@ -92,6 +92,8 @@ export interface OpenAICompatibleLanguageModelChatInformation<C extends Language
 
 export abstract class AbstractOpenAICompatibleLMProvider<T extends LanguageModelChatConfiguration = LanguageModelChatConfiguration> extends AbstractLanguageModelChatProvider<T, OpenAICompatibleLanguageModelChatInformation<T>> {
 	protected readonly _lmWrapper: CopilotLanguageModelWrapper;
+	/** Resolved endpoints by model instance, so token counting, information refresh, and each response reuse one endpoint instead of re-resolving (and re-logging) it. */
+	private readonly _endpointsByModel = new WeakMap<OpenAICompatibleLanguageModelChatInformation<T>, Promise<OpenAIEndpoint>>();
 
 	constructor(
 		id: string,
@@ -111,7 +113,7 @@ export abstract class AbstractOpenAICompatibleLMProvider<T extends LanguageModel
 	override async provideLanguageModelChatInformation(options: PrepareLanguageModelChatModelOptions, token: CancellationToken): Promise<OpenAICompatibleLanguageModelChatInformation<T>[]> {
 		const models = await super.provideLanguageModelChatInformation(options, token);
 		return Promise.all(models.map(async model => {
-			const endpoint = await this.createOpenAIEndPoint(model);
+			const endpoint = await this.getOrCreateEndpoint(model);
 			return {
 				...model,
 				capabilities: {
@@ -124,13 +126,25 @@ export abstract class AbstractOpenAICompatibleLMProvider<T extends LanguageModel
 	}
 
 	async provideLanguageModelChatResponse(model: OpenAICompatibleLanguageModelChatInformation<T>, messages: Array<LanguageModelChatMessage | LanguageModelChatMessage2>, options: ProvideLanguageModelChatResponseOptions, progress: Progress<LanguageModelResponsePart2>, token: CancellationToken): Promise<void> {
-		const openAIChatEndpoint = await this.createOpenAIEndPoint(model);
+		const openAIChatEndpoint = await this.getOrCreateEndpoint(model);
 		return this._lmWrapper.provideLanguageModelResponse(openAIChatEndpoint, messages, options, options.requestInitiator, progress, token);
 	}
 
 	async provideTokenCount(model: OpenAICompatibleLanguageModelChatInformation<T>, text: string | LanguageModelChatMessage | LanguageModelChatMessage2, token: CancellationToken): Promise<number> {
-		const openAIChatEndpoint = await this.createOpenAIEndPoint(model);
+		const openAIChatEndpoint = await this.getOrCreateEndpoint(model);
 		return this._lmWrapper.provideTokenCount(openAIChatEndpoint, text);
+	}
+
+	private getOrCreateEndpoint(model: OpenAICompatibleLanguageModelChatInformation<T>): Promise<OpenAIEndpoint> {
+		let endpoint = this._endpointsByModel.get(model);
+		if (!endpoint) {
+			endpoint = this.createOpenAIEndPoint(model).catch(error => {
+				this._endpointsByModel.delete(model);
+				throw error;
+			});
+			this._endpointsByModel.set(model, endpoint);
+		}
+		return endpoint;
 	}
 
 	protected async getAllModels(silent: boolean, apiKey: string | undefined, configuration: T | undefined): Promise<OpenAICompatibleLanguageModelChatInformation<T>[]> {
