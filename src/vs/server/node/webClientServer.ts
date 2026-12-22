@@ -146,7 +146,7 @@ export function createWorkbenchContentSecurityPolicy(scriptNonce: string, nlsBas
 	return [
 		'default-src \'self\';',
 		'img-src \'self\' https: data: blob:;',
-		'media-src \'self\';',
+		'media-src \'self\' blob:;',
 		`script-src 'self' 'unsafe-eval' ${nlsBaseUrl ?? ''} blob: 'nonce-${scriptNonce}' '${webWorkerExtensionHostIframeScriptSHA}' 'sha256-/r7rqQ+yrxt57sxLuQ6AMYcy/lUpvAIzHjIJt/OeLWU=' ${useTestResolver ? '' : `http://${remoteAuthority}`};`,  // the sha is the same as in src/vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html
 		'child-src \'self\';',
 		`frame-src 'self' https://*.vscode-cdn.net data:;`,
