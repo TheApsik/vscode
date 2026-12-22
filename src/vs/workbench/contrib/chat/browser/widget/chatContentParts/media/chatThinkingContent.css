@@ -711,12 +711,21 @@
 			position: relative;
 			font-size: var(--vscode-chat-font-size-body-s);
 
-			/* Highlight for segments that the repetition monitor detected as repeated
-			   token generation. Same tint as the markdown part: a background on the
-			   text itself, with the hue encoding the repetition layer. */
-			.chat-repeated-segment {
-				background-color: hsl(calc((var(--repetition-layer, 1) - 1) * 60) 90% 60% / 0.55);
-				border-radius: 2px;
+			/* Outline drawn by the repetition monitor around segments detected as
+			   repeated token generation. Same hue encoding as the markdown part. */
+			.chat-repeated-frame {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				overflow: visible;
+				pointer-events: none;
+
+				path {
+					fill: none;
+					stroke: hsl(calc((var(--repetition-layer, 1) - 1) * 60) 90% 55%);
+					stroke-width: 2;
+				}
 			}
 
 			.progress-container {

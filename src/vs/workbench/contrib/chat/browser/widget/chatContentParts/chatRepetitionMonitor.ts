@@ -162,9 +162,9 @@ export function frozenRepetitionKey(response: { requestId: string }, kind: 'mark
 
 /**
  * Monitors the rendered text of a chat markdown/thinking part for repeated
- * generation (the model looping over the same tokens) and highlights the
- * repeated segments in the DOM. The highlight is a background tint on the
- * text itself (like `<mark>`), not a frame around it.
+ * generation (the model looping over the same tokens) and outlines the
+ * repeated segments in the DOM. The highlight is an SVG frame drawn over
+ * the highlighted lines, not a background tint on the text itself.
  *
  * Detection runs on every `reapply()` call, which happens on every streaming
  * update. When a raw text has been set via {@link setRawText}, detection runs
@@ -184,7 +184,10 @@ export function frozenRepetitionKey(response: { requestId: string }, kind: 'mark
  */
 export class ChatRepetitionMonitor extends Disposable {
 
-	private static readonly SPAN_CLASS = 'chat-repeated-segment';
+	private static readonly FRAME_CLASS = 'chat-repeated-frame';
+	/** Padding between the text and the frame, in CSS pixels. */
+	private static readonly FRAME_PAD_X = 6;
+	private static readonly FRAME_PAD_Y = 3;
 	/** Fallback minimum repeated length used when no (valid) configured value is provided. */
 	private static readonly DEFAULT_MIN_LENGTH = 300;
 
@@ -214,12 +217,13 @@ export class ChatRepetitionMonitor extends Disposable {
 	private _frozenEnd = 0;
 	/** Session key (`responseId:partKey`) under which the frozen range is stored, when known. */
 	private _frozenKey: string | undefined;
-	// Reassigned in setRoot() to swap the active store when the root changes,
-	// freezing the previous root's highlights in place.
-	// eslint-disable-next-line local/code-no-potentially-unsafe-disposables
-	private _highlightDisposables: DisposableStore;
-	/** Highlight disposables from previous roots, kept so their highlights stay frozen in place. */
-	private readonly _frozenHighlightDisposables = this._register(new DisposableStore());
+	/** Current frame overlay, if any. Rebuilt on every `reapply()` and on resize. */
+	private _frame: SVGSVGElement | undefined;
+	private _framePath: SVGPathElement | undefined;
+	/** Spans to outline, kept so the frame can be redrawn on resize. */
+	private _frameSpans: IRepetitionSpan[] = [];
+	/** Whether a frame was drawn (used to avoid redundant redraws). */
+	private _frameVisible = false;
 
 	private readonly _onDidChangeDetection = this._register(new Emitter<number | undefined>());
 	/**
@@ -233,11 +237,22 @@ export class ChatRepetitionMonitor extends Disposable {
 	constructor(
 		root: HTMLElement,
 		minLength?: number,
+		options?: { resizeObserverCtor?: typeof ResizeObserver },
 	) {
 		super();
 		this.root = root;
 		this.minLength = (minLength && minLength > 0) ? Math.floor(minLength) : ChatRepetitionMonitor.DEFAULT_MIN_LENGTH;
-		this._highlightDisposables = this._register(new DisposableStore());
+		// Redraw the frame when the root resizes (window resize, sidebar
+		// width change) so the outline tracks the re-wrapped lines. The
+		// frame is positioned absolutely over the root, so it must not
+		// trigger a layout loop itself: it has pointer-events: none and
+		// no size of its own beyond the root's box.
+		const observer = this._register(new dom.DisposableResizeObserver('ChatRepetitionMonitor.frame', () => {
+			if (this._frameVisible) {
+				this._drawFrame();
+			}
+		}, dom.getWindow(root), { resizeObserverCtor: options?.resizeObserverCtor }));
+		observer.observe(root);
 	}
 
 	/**
@@ -249,8 +264,7 @@ export class ChatRepetitionMonitor extends Disposable {
 		if (root === this.root) {
 			return;
 		}
-		this._frozenHighlightDisposables.add(this._highlightDisposables);
-		this._highlightDisposables = this._register(new DisposableStore());
+		this._removeFrame();
 		this.root = root;
 	}
 
@@ -439,7 +453,8 @@ export class ChatRepetitionMonitor extends Disposable {
 
 	/** Removes all highlights. */
 	clear(): void {
-		this._highlightDisposables.clear();
+		this._removeFrame();
+		this._frameSpans = [];
 	}
 
 	override dispose(): void {
@@ -508,130 +523,109 @@ export class ChatRepetitionMonitor extends Disposable {
 	}
 
 	private applyHighlights(spans: IRepetitionSpan[]): void {
-		// `reapply()` runs on every streaming update while `renderMarkdown()`
-		// rebuilds the DOM underneath us. The previous highlight disposables
-		// may therefore point at detached nodes, whose dispose() is a no-op,
-		// so simply clearing the store would leave the old highlight spans in
-		// the fresh DOM and the next wrap would nest inside them. Strip any
-		// surviving highlight spans from the live DOM first, then re-wrap.
+		// The frame is a separate SVG overlay, so re-rendering the DOM
+		// underneath us does not disturb the text; it only needs to be
+		// redrawn against the new layout. Remove any stale overlay first
+		// (e.g. left behind by a previous root or a disposed monitor).
 		// eslint-disable-next-line eslint-js/no-restricted-syntax
-		for (const span of this.root.querySelectorAll(`span.${ChatRepetitionMonitor.SPAN_CLASS}`)) {
-			const parent = span.parentNode;
-			if (!parent) {
-				continue;
-			}
-			const text = this.root.ownerDocument.createTextNode(span.textContent ?? '');
-			parent.replaceChild(text, span);
-			parent.normalize();
+		for (const frame of this.root.querySelectorAll(`svg.${ChatRepetitionMonitor.FRAME_CLASS}`)) {
+			frame.remove();
 		}
-		this._highlightDisposables.clear();
+		this._frame = undefined;
+		this._framePath = undefined;
+		this._frameVisible = false;
+		this._frameSpans = spans;
 		if (spans.length === 0) {
 			return;
 		}
-		// Wrap the outermost (highest layer) span first so that inner spans can
-		// be wrapped inside it. Wrapping does not change the text content, so the
-		// character offsets stay valid; the text nodes are re-collected before
-		// each wrap to work on the current DOM state.
-		const sorted = [...spans].sort((a, b) => (b.layer - a.layer) || (a.start - b.start));
-		for (const span of sorted) {
-			if (span.end <= span.start || span.start < 0) {
-				continue;
-			}
-			const { segments, totalLength } = this.collectTextAndSegments();
-			if (span.end > totalLength) {
-				continue;
-			}
-			this.wrapRange(segments, span.start, span.end, span.layer);
-		}
+		this._drawFrame();
 	}
 
-	private wrapRange(segments: ITextSegment[], start: number, end: number, layer: number): void {
-		const doc = this.root.ownerDocument;
-		// Group the affected text nodes by parent so each parent's nodes are
-		// wrapped in a single span (a span cannot span across parents).
-		const byParent = new Map<Node, { node: Text; from: number; to: number }[]>();
-		for (const segment of segments) {
-			const from = Math.max(start, segment.start);
-			const to = Math.min(end, segment.end);
-			if (from >= to) {
+	/**
+	 * Draws the SVG frame around the currently stored highlight spans,
+	 * using the line boxes of the highlighted text. A single outline
+	 * hugs the first and last lines and spans the full width of the
+	 * middle lines, so it stays tight even when the first or last line
+	 * is shorter than the block. The root must be `position: relative`
+	 * (see the part CSS) for the overlay to anchor to it.
+	 */
+	private _drawFrame(): void {
+		const spans = this._frameSpans;
+		if (spans.length === 0 || !this.root.isConnected) {
+			this._removeFrame();
+			return;
+		}
+		const { segments, totalLength } = this.collectTextAndSegments();
+		const rects: DOMRect[] = [];
+		for (const span of spans) {
+			const start = Math.max(0, span.start);
+			const end = Math.min(totalLength, span.end);
+			if (end <= start) {
 				continue;
 			}
-			const parent = segment.node.parentNode;
-			if (!parent) {
-				continue;
+			for (const segment of segments) {
+				const from = Math.max(start, segment.start);
+				const to = Math.min(end, segment.end);
+				if (from >= to) {
+					continue;
+				}
+				const range = this.root.ownerDocument.createRange();
+				range.setStart(segment.node, from - segment.start);
+				range.setEnd(segment.node, to - segment.start);
+				for (const rect of range.getClientRects()) {
+					if (rect.width > 0 && rect.height > 0) {
+						rects.push(rect);
+					}
+				}
 			}
-			const list = byParent.get(parent) ?? [];
-			list.push({ node: segment.node, from: from - segment.start, to: to - segment.start });
-			byParent.set(parent, list);
 		}
-		for (const [parent, parts] of byParent) {
-			const span = dom.$(`span.${ChatRepetitionMonitor.SPAN_CLASS}`);
-			span.style.setProperty('--repetition-layer', String(layer));
-			const firstNode = parts[0].node;
-			const lastNode = parts[parts.length - 1].node;
-
-			// Prefer surroundContents: it moves ALL nodes within the range
-			// (text nodes, <br>, inline elements) into the span, preserving
-			// line breaks. Falls back to manual text-only wrapping if the
-			// range crosses element boundaries that can't be cleanly wrapped.
-			let wrapped = false;
-			try {
-				const range = doc.createRange();
-				range.setStart(firstNode, parts[0].from);
-				range.setEnd(lastNode, parts[parts.length - 1].to);
-				range.surroundContents(span);
-				wrapped = true;
-			} catch {
-				// Fall through to manual approach below.
-			}
-
-			if (!wrapped) {
-				// Manual fallback: build the span content from text node slices.
-				// Fully-covered middle nodes are moved into the span whole; the
-				// first and last nodes contribute only their covered slice.
-				for (let i = 0; i < parts.length; i++) {
-					const part = parts[i];
-					if (i > 0 && i < parts.length - 1) {
-						span.appendChild(part.node);
-					} else {
-						span.appendChild(doc.createTextNode(part.node.data.slice(part.from, part.to)));
-					}
-				}
-				parent.insertBefore(span, firstNode);
-				const firstBefore = firstNode.data.slice(0, parts[0].from);
-				if (firstBefore) {
-					const beforeNode = doc.createTextNode(firstBefore);
-					firstNode.replaceWith(beforeNode);
-					beforeNode.after(span);
-				} else {
-					firstNode.remove();
-				}
-				const lastAfter = lastNode.data.slice(parts[parts.length - 1].to);
-				if (lastNode !== firstNode) {
-					if (lastAfter) {
-						lastNode.replaceWith(doc.createTextNode(lastAfter));
-					} else {
-						lastNode.remove();
-					}
-				} else if (lastAfter) {
-					span.after(doc.createTextNode(lastAfter));
-				}
-			}
-
-			this._highlightDisposables.add({
-				dispose: () => {
-					const spanParent = span.parentNode;
-					if (!spanParent) {
-						return;
-					}
-					const children = Array.from(span.childNodes);
-					span.replaceWith(...children);
-					spanParent.normalize();
-				}
-			});
+		if (rects.length === 0) {
+			this._removeFrame();
+			return;
 		}
+		const rootRect = this.root.getBoundingClientRect();
+		const padX = ChatRepetitionMonitor.FRAME_PAD_X;
+		const padY = ChatRepetitionMonitor.FRAME_PAD_Y;
+		const first = rects[0];
+		const last = rects[rects.length - 1];
+		const left = Math.min(...rects.map(rect => rect.left)) - rootRect.left - padX;
+		const right = Math.max(...rects.map(rect => rect.right)) - rootRect.left + padX;
+		const firstLeft = first.left - rootRect.left - padX;
+		const firstTop = first.top - rootRect.top - padY;
+		const firstBottom = first.bottom - rootRect.top + padY;
+		const lastTop = last.top - rootRect.top - padY;
+		const lastRight = last.right - rootRect.left + padX;
+		const lastBottom = last.bottom - rootRect.top + padY;
+		const d = rects.length === 1
+			? `M${firstLeft} ${firstTop}H${lastRight}V${lastBottom}H${firstLeft}Z`
+			: `M${firstLeft} ${firstTop}H${right}V${lastTop}H${lastRight}V${lastBottom}H${left}V${firstBottom}H${firstLeft}Z`;
+		if (!this._frame) {
+			const doc = this.root.ownerDocument;
+			const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+			svg.setAttribute('class', ChatRepetitionMonitor.FRAME_CLASS);
+			svg.setAttribute('aria-hidden', 'true');
+			const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+			svg.appendChild(path);
+			svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;';
+			path.setAttribute('fill', 'none');
+			path.setAttribute('stroke-width', '2');
+			this.root.appendChild(svg);
+			this._frame = svg;
+			this._framePath = path;
+		}
+		this._framePath?.setAttribute('d', d);
+		this._framePath?.style.setProperty('--repetition-layer', String(spans[0].layer));
+		this._frameVisible = true;
+	}
+
+	private _removeFrame(): void {
+		this._frame?.remove();
+		this._frame = undefined;
+		this._framePath = undefined;
+		this._frameVisible = false;
 	}
 }
+
 
 /** Block-level elements that should be treated as line breaks in the collected text. */
 const BLOCK_ELEMENTS = new Set([

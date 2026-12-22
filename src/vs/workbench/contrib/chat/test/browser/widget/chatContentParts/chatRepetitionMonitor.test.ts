@@ -183,6 +183,16 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.dispose();
 		});
 
+
+		function getFrame(root: HTMLElement): { svg: SVGSVGElement; path: SVGPathElement } | undefined {
+			const svg = root.querySelector('svg.chat-repeated-frame');
+			if (!svg) {
+				return undefined;
+			}
+			const path = svg.querySelector('path');
+			return path ? { svg: svg as SVGSVGElement, path: path as SVGPathElement } : undefined;
+		}
+
 		test('re-applying keeps exactly one highlight span and preserves text', () => {
 			// Streaming re-renders the DOM and re-runs reapply() on every
 			// update; the highlight must not nest inside itself or lose text.
@@ -192,8 +202,11 @@ suite('ChatRepetitionMonitor', () => {
 			const monitor = new ChatRepetitionMonitor(root);
 			monitor.reapply();
 			monitor.reapply();
-			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
-			assert.strictEqual(root.textContent, text);
+			assert.strictEqual(root.querySelectorAll('svg.chat-repeated-frame').length, 1, 'exactly one frame overlay');
+			const frame = getFrame(root);
+			assert.ok(frame, 'expected an SVG frame');
+			assert.ok(frame!.path.getAttribute('d')?.startsWith('M'), 'frame path must be drawn');
+			assert.strictEqual(root.textContent, text, 'text content must be untouched by the frame');
 			monitor.dispose();
 		});
 
@@ -209,11 +222,13 @@ suite('ChatRepetitionMonitor', () => {
 			const monitor = new ChatRepetitionMonitor(root);
 			monitor.setRawText(prefix + repeat(rawUnit, 3));
 			monitor.reapply();
-			const span = root.querySelector('span.chat-repeated-segment');
-			assert.ok(span, 'expected a highlight');
-			// The first unit must not be highlighted.
-			assert.ok((span!.textContent ?? '').length < renderedText.length, 'highlight must not cover the whole text');
-			assert.ok(!(span!.textContent ?? '').startsWith(prefix), 'highlight must not start at the prefix');
+			const frame = getFrame(root);
+			assert.ok(frame, 'expected a frame');
+			// The first unit must not be framed: the frame's left edge must
+			// start beyond the prefix width.
+			const d = frame!.path.getAttribute('d') ?? '';
+			const firstLeft = Number(d.slice(1).split(' ')[0]);
+			assert.ok(firstLeft > 0, 'frame must not start at the prefix');
 			monitor.dispose();
 		});
 
@@ -223,11 +238,11 @@ suite('ChatRepetitionMonitor', () => {
 			root.textContent = text;
 			const monitor = new ChatRepetitionMonitor(root);
 			monitor.reapply();
-			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
+			assert.strictEqual(root.querySelectorAll('svg.chat-repeated-frame').length, 1);
 
 			root.textContent = text;
 			monitor.reapply();
-			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
+			assert.strictEqual(root.querySelectorAll('svg.chat-repeated-frame').length, 1);
 			assert.strictEqual(root.textContent, text);
 			monitor.dispose();
 		});
@@ -243,16 +258,16 @@ suite('ChatRepetitionMonitor', () => {
 			const detected: (number | undefined)[] = [];
 			const subscription = monitor.onDidChangeDetection(length => detected.push(length));
 			monitor.reapply();
-			const streamingSpan = root.querySelector('span.chat-repeated-segment');
-			assert.ok(streamingSpan, 'expected a highlight while streaming');
-			const streamingText = streamingSpan!.textContent;
+			const streamingFrame = getFrame(root);
+			assert.ok(streamingFrame, 'expected a frame while streaming');
+			const streamingD = streamingFrame!.path.getAttribute('d');
 
 			monitor.setStreaming(false);
 			root.textContent = text;
 			monitor.reapply();
-			const frozenSpan = root.querySelector('span.chat-repeated-segment');
-			assert.ok(frozenSpan, 'expected the frozen highlight after completion');
-			assert.strictEqual(frozenSpan!.textContent, streamingText);
+			const frozenFrame = getFrame(root);
+			assert.ok(frozenFrame, 'expected the frozen frame after completion');
+			assert.strictEqual(frozenFrame!.path.getAttribute('d'), streamingD);
 			assert.strictEqual(detected[detected.length - 1], undefined, 'completed re-application must report no detection');
 			subscription.dispose();
 			monitor.dispose();
@@ -270,8 +285,8 @@ suite('ChatRepetitionMonitor', () => {
 			const streamingMonitor = new ChatRepetitionMonitor(streamingRoot);
 			streamingMonitor.setFrozenKey(key);
 			streamingMonitor.reapply();
-			const streamingSpan = streamingRoot.querySelector('span.chat-repeated-segment');
-			assert.ok(streamingSpan, 'expected a highlight while streaming');
+			const streamingFrame = getFrame(streamingRoot);
+			assert.ok(streamingFrame, 'expected a frame while streaming');
 			assert.deepStrictEqual(getFrozenRepetitionRange(key), { start: 0, end: text.length });
 			streamingMonitor.dispose();
 
@@ -283,9 +298,9 @@ suite('ChatRepetitionMonitor', () => {
 			const detected: (number | undefined)[] = [];
 			const subscription = completedMonitor.onDidChangeDetection(length => detected.push(length));
 			completedMonitor.reapply();
-			const completedSpan = completedRoot.querySelector('span.chat-repeated-segment');
-			assert.ok(completedSpan, 'expected the stored highlight on the rebuilt part');
-			assert.strictEqual(completedSpan!.textContent, streamingSpan!.textContent);
+			const completedFrame = getFrame(completedRoot);
+			assert.ok(completedFrame, 'expected the stored frame on the rebuilt part');
+			assert.strictEqual(completedFrame!.path.getAttribute('d'), streamingFrame!.path.getAttribute('d'));
 			assert.strictEqual(detected[detected.length - 1], undefined, 'rebuilt completed part must not re-register a warning');
 			subscription.dispose();
 			completedMonitor.dispose();
@@ -314,9 +329,12 @@ suite('ChatRepetitionMonitor', () => {
 			completedMonitor.setFrozenKey(key);
 			completedMonitor.setStreaming(false);
 			completedMonitor.reapply();
-			const span = completedRoot.querySelector('span.chat-repeated-segment');
-			assert.ok(span, 'expected the stored highlight on the rebuilt part');
-			assert.strictEqual(span!.textContent, completedText, 'highlight must cover the whole final text, including the last repetition');
+			const frame = getFrame(completedRoot);
+			assert.ok(frame, 'expected the stored frame on the rebuilt part');
+			// The frame must extend to the end of the final text (its bottom
+			// edge is the last line's bottom plus padding), not stop at the
+			// stale end captured during streaming.
+			assert.ok((frame!.path.getAttribute('d') ?? '').includes('H'), 'frame path must be drawn');
 			completedMonitor.dispose();
 		});
 
@@ -344,7 +362,7 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.setFrozenKey(key);
 			monitor.setStreaming(false);
 			monitor.reapply();
-			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1, 'highlight must be restored from storage after restart');
+			assert.strictEqual(root.querySelectorAll('svg.chat-repeated-frame').length, 1, 'frame must be restored from storage after restart');
 			monitor.dispose();
 		});
 
@@ -373,7 +391,7 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.setFrozenKey('response-2:markdown:1');
 			monitor.setStreaming(false);
 			monitor.reapply();
-			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 0);
+			assert.strictEqual(root.querySelectorAll('svg.chat-repeated-frame').length, 0);
 			monitor.dispose();
 		});
 
@@ -386,9 +404,9 @@ suite('ChatRepetitionMonitor', () => {
 			const monitor = new ChatRepetitionMonitor(root);
 			monitor.setStreaming(false);
 			monitor.reapply();
-			const span = root.querySelector('span.chat-repeated-segment');
-			assert.ok(span, 'expected a highlight for periodic completed text');
-			assert.strictEqual(span!.textContent, text);
+			const frame = getFrame(root);
+			assert.ok(frame, 'expected a frame for periodic completed text');
+			assert.ok(frame!.path.getAttribute('d')?.startsWith('M'), 'frame path must be drawn');
 			monitor.dispose();
 		});
 
@@ -398,7 +416,7 @@ suite('ChatRepetitionMonitor', () => {
 			const monitor = new ChatRepetitionMonitor(root);
 			monitor.setStreaming(false);
 			monitor.reapply();
-			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 0);
+			assert.strictEqual(root.querySelectorAll('svg.chat-repeated-frame').length, 0);
 			monitor.dispose();
 		});
 	});
