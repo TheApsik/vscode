@@ -1294,8 +1294,9 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 	 * root, fed to the monitor so detection matches the model-level detector
 	 * (which runs on raw text).
 	 *
-	 * Completion does not stop detection: a part created or re-rendered after
-	 * Stop (isComplete) must keep its highlight. Only the warning
+	 * Detection only runs while streaming. On completion the monitor
+	 * re-applies only the highlight frozen during generation, so a part
+	 * created after Stop (isComplete) never highlights. Only the warning
 	 * notification is streaming-only, gated on the length callback below and
 	 * cleared by the model-level detector when the response completes.
 	 */
@@ -1324,6 +1325,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		if (rawText) {
 			this._repetitionMonitor.setRawText(rawText);
 		}
+		this._repetitionMonitor.setStreaming(!this.context.element.isComplete);
 		this._repetitionMonitor.reapply();
 	}
 

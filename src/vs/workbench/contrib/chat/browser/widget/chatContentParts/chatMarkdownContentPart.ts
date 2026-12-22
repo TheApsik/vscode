@@ -596,16 +596,18 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			// stripped during rendering. The monitor maps the found tail onto
 			// the rendered DOM for highlighting.
 			this._repetitionMonitor?.setRawText(this.markdown.content.value);
+			this._repetitionMonitor?.setStreaming(!element.isComplete);
 			this._repetitionMonitor?.reapply();
 		};
 
 		// Create the repetition monitor BEFORE the initial render so that the
 		// reapply() call at the end of renderMarkdown() already runs detection
-		// on the first render. A part created for a completed response (Stop,
-		// or remounted from history) must still highlight a detected
-		// repetition, so the monitor is created regardless of isComplete; only
-		// the warning notification is streaming-only, and the model-level
-		// detector clears it when the response completes.
+		// on the first render. The monitor is created regardless of
+		// isComplete, but detection only runs while streaming: a part created
+		// for a completed response (Stop, or remounted from history) has no
+		// frozen highlight, so it stays plain. Only the warning notification
+		// is streaming-only, and the model-level detector clears it when the
+		// response completes.
 		const repetitionMonitorEnabled = configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorEnabled);
 		const minLength = configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
 		const isResponse = isResponseVM(element);

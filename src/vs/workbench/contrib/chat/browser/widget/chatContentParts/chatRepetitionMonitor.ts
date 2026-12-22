@@ -62,6 +62,19 @@ export class ChatRepetitionMonitor extends Disposable {
 	 * highlighting. When not set, detection falls back to the rendered text.
 	 */
 	private _rawText: string | undefined;
+	/**
+	 * Whether the part is still streaming. Detection only runs while this is
+	 * true; once the response completes, `reapply()` re-applies only the
+	 * highlight frozen at the last streaming detection instead of scanning
+	 * the completed text again. A part first created for a completed
+	 * response therefore never highlights — detection is a property of the
+	 * generation, not of the stored session text.
+	 */
+	private _streaming = true;
+	/** Whether a highlight was detected during streaming and is frozen. */
+	private _hasFrozenDetection = false;
+	/** Start (rendered-text offset) of the frozen highlight. */
+	private _frozenStart = 0;
 	// Reassigned in setRoot() to swap the active store when the root changes,
 	// freezing the previous root's highlights in place.
 	// eslint-disable-next-line local/code-no-potentially-unsafe-disposables
@@ -114,6 +127,15 @@ export class ChatRepetitionMonitor extends Disposable {
 	}
 
 	/**
+	 * Marks the part as streaming or completed. Detection runs only while
+	 * streaming; on completion the last detected highlight is frozen and
+	 * re-applied on subsequent re-renders.
+	 */
+	setStreaming(streaming: boolean): void {
+		this._streaming = streaming;
+	}
+
+	/**
 	 * Runs detection and applies the resulting highlights. Detection runs on
 	 * the raw text when one has been set (via {@link setRawText}), matching
 	 * the model-level detector; otherwise it falls back to the rendered text.
@@ -122,9 +144,23 @@ export class ChatRepetitionMonitor extends Disposable {
 	 */
 	private detect(): IRepetitionSpan[] {
 		const { text: renderedText } = this.collectTextAndSegments();
+		if (!this._streaming) {
+			// Completed: never scan the stored text. Re-apply only the
+			// highlight frozen during generation, if any.
+			if (!this._hasFrozenDetection || this._frozenStart >= renderedText.length) {
+				this.applyHighlights([]);
+				this.reportDetectedLength([]);
+				return [];
+			}
+			const spans: IRepetitionSpan[] = [{ start: this._frozenStart, end: renderedText.length, layer: 1 }];
+			this.applyHighlights(spans);
+			this.reportDetectedLength(spans);
+			return spans;
+		}
 		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
 		const sourceTail = findRepeatingTail(sourceText);
 		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength || sourceTail.count < MIN_REPETITION_COUNT) {
+			this._hasFrozenDetection = false;
 			this.applyHighlights([]);
 			this.reportDetectedLength([]);
 			return [];
@@ -147,6 +183,10 @@ export class ChatRepetitionMonitor extends Disposable {
 			start = renderedText.length;
 		}
 		const spans: IRepetitionSpan[] = start < renderedText.length ? [{ start, end: renderedText.length, layer: 1 }] : [];
+		if (spans.length > 0) {
+			this._hasFrozenDetection = true;
+			this._frozenStart = start;
+		}
 		this.applyHighlights(spans);
 		this.reportDetectedLength(spans);
 		return spans;

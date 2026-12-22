@@ -203,9 +203,6 @@ suite('ChatRepetitionMonitor', () => {
 		});
 
 		test('highlight survives a full re-render of the root', () => {
-			// On Stop the content part is rebuilt from scratch (new DOM, and for
-			// the markdown part a new monitor over the completed response); the
-			// rebuilt DOM must be highlighted again, not left plain.
 			const root = document.createElement('div');
 			const text = repeat('abcdefghij ', 40);
 			root.textContent = text;
@@ -217,6 +214,40 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.reapply();
 			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
 			assert.strictEqual(root.textContent, text);
+			monitor.dispose();
+		});
+
+		test('highlight is frozen on completion and re-applied on re-render', () => {
+			// Detection happened during generation; after Stop the monitor must
+			// keep the frozen highlight (same start offset) on re-renders.
+			const root = document.createElement('div');
+			const text = repeat('abcdefghij ', 40);
+			root.textContent = text;
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.reapply();
+			const streamingSpan = root.querySelector('span.chat-repeated-segment');
+			assert.ok(streamingSpan, 'expected a highlight while streaming');
+			const streamingText = streamingSpan!.textContent;
+
+			monitor.setStreaming(false);
+			root.textContent = text;
+			monitor.reapply();
+			const frozenSpan = root.querySelector('span.chat-repeated-segment');
+			assert.ok(frozenSpan, 'expected the frozen highlight after completion');
+			assert.strictEqual(frozenSpan!.textContent, streamingText);
+			monitor.dispose();
+		});
+
+		test('does not detect for a part created after completion', () => {
+			// Detection is a property of the generation, not of the stored
+			// session text: a completed part must stay plain even though its
+			// text is periodic.
+			const root = document.createElement('div');
+			root.textContent = repeat('abcdefghij ', 40);
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.setStreaming(false);
+			monitor.reapply();
+			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 0);
 			monitor.dispose();
 		});
 	});
