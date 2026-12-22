@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
-import { ChatRepetitionMonitor, findRepeatingTail, getFrozenRepetitionRange, clearFrozenRepetitionRange, setFrozenRepetitionRange, installFrozenRepetitionStorage } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, findRepeatingTail, getFrozenRepetitionRange, clearFrozenRepetitionRange, setFrozenRepetitionRange, installFrozenRepetitionStorage, frozenRepetitionKey } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
 
 function repeat(unit: string, times: number): string {
 	let out = '';
@@ -64,6 +64,21 @@ suite('ChatRepetitionMonitor', () => {
 			const tail = findRepeatingTail('aaaaaaaaaa');
 			assert.ok(tail);
 			assert.strictEqual(tail!.period, 1);
+		});
+	});
+
+	suite('frozenRepetitionKey', () => {
+
+		test('is stable across a response id change (requestId-based)', () => {
+			// After a restart the response model gets a fresh UUID, but the
+			// requestId is restored from storage, so the frozen range must
+			// be keyed by it or the rebuilt part would never find it.
+			const before = frozenRepetitionKey({ requestId: 'request_1' }, 'markdown', 2);
+			const after = frozenRepetitionKey({ requestId: 'request_1' }, 'markdown', 2);
+			assert.strictEqual(before, after);
+			assert.strictEqual(before, 'request_1:markdown:2');
+			assert.notStrictEqual(frozenRepetitionKey({ requestId: 'request_2' }, 'markdown', 2), before);
+			assert.notStrictEqual(frozenRepetitionKey({ requestId: 'request_1' }, 'thinking', 2), before);
 		});
 	});
 

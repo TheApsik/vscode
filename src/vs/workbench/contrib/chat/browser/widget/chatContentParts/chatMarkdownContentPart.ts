@@ -67,7 +67,7 @@ import { allowedChatMarkdownHtmlTags } from '../chatContentMarkdownRenderer.js';
 import { IMarkdownDiffBlockData, MarkdownDiffBlockPart, parseUnifiedDiff } from './chatDiffBlockPart.js';
 import { ChatEditingActionContext } from '../../chatEditing/chatEditingActions.js';
 import { ChatInlineAttachmentRenderer, ChatMarkdownDecorationsRenderer } from './chatMarkdownDecorationsRenderer.js';
-import { ChatRepetitionMonitor, installFrozenRepetitionStorage } from './chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, frozenRepetitionKey, installFrozenRepetitionStorage } from './chatRepetitionMonitor.js';
 import { IChatRepetitionWarningService } from '../../chatRepetitionWarningService.js';
 import { CodeBlockPart, ICodeBlockData, ICodeBlockRenderOptions } from './codeBlockPart.js';
 import './media/chatCodeBlockPill.css';
@@ -619,7 +619,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			// Markdown parts have no stable id of their own; identify this
 			// part by its position within the response so the frozen range
 			// survives the rebuild after Stop.
-			monitor.setFrozenKey(`${element.model.id}:markdown:${context.contentIndex}`);
+			monitor.setFrozenKey(frozenRepetitionKey(element, 'markdown', context.contentIndex));
 			this._repetitionMonitor = this._register(monitor);
 			this._register(monitor.onDidChangeDetection(length => {
 				if (!element.isComplete) {

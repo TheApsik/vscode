@@ -150,6 +150,17 @@ export function installFrozenRepetitionStorage(storageService: Pick<IStorageServ
 }
 
 /**
+ * Stable key for a frozen repetition range: response requestId + part kind
+ * + part identity. The requestId (unlike the response model's `id`, which
+ * is a fresh UUID on every restore) survives a workbench restart, so a
+ * part rebuilt after a reset looks up the same range that was frozen
+ * during generation.
+ */
+export function frozenRepetitionKey(response: { requestId: string }, kind: 'markdown' | 'thinking', partId: string | number): string {
+	return `${response.requestId}:${kind}:${partId}`;
+}
+
+/**
  * Monitors the rendered text of a chat markdown/thinking part for repeated
  * generation (the model looping over the same tokens) and highlights the
  * repeated segments in the DOM. The highlight is a background tint on the

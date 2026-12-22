@@ -11,7 +11,7 @@ import { ScrollbarVisibility } from '../../../../../../base/common/scrollable.js
 import { IChatExternalEdit, IChatMarkdownContent, IChatTerminalToolInvocationData, IChatThinkingPart, IChatToolInvocation, IChatToolInvocationSerialized } from '../../../common/chatService/chatService.js';
 import { IChatContentPart, IChatContentPartDiffData, IChatContentPartDiffSource, IChatContentPartRenderContext } from './chatContentParts.js';
 import { aggregateChatEditDiffs, ChatEditStatsButton } from './chatEditStatsButton.js';
-import { ChatRepetitionMonitor, installFrozenRepetitionStorage } from './chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, frozenRepetitionKey, installFrozenRepetitionStorage } from './chatRepetitionMonitor.js';
 import { IChatRepetitionWarningService } from '../../chatRepetitionWarningService.js';
 import { IChatRendererContent, isResponseVM } from '../../../common/model/chatViewModel.js';
 import { ChatConfiguration, ChatProgressVerbosity, ThinkingDisplayMode } from '../../../common/constants.js';
@@ -1317,7 +1317,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 			const minLength = this.configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
 			installFrozenRepetitionStorage(this.storageService);
 			const monitor = new ChatRepetitionMonitor(root, minLength);
-			monitor.setFrozenKey(`${this.context.element.model.id}:thinking:${this.id ?? this.context.contentIndex}`);
+			monitor.setFrozenKey(frozenRepetitionKey(this.context.element, 'thinking', this.id ?? this.context.contentIndex));
 			this._repetitionMonitor = this._register(monitor);
 			this._register(monitor.onDidChangeDetection(length => {
 				if (!this.context.element.isComplete) {
