@@ -66,12 +66,24 @@ export function setFrozenRangeStorage(storage: IFrozenRangeStorage | undefined):
 	frozenRangeStorage = storage;
 }
 
+function isValidFrozenRange(range: unknown): range is FrozenRepetitionRange {
+	return !!range && typeof range === 'object' && typeof (range as FrozenRepetitionRange).start === 'number' && typeof (range as FrozenRepetitionRange).end === 'number' && (range as FrozenRepetitionRange).end > (range as FrozenRepetitionRange).start;
+}
+
+/**
+ * Always re-reads storage into the in-memory map, so ranges written by a
+ * previous workbench instance (or by a part whose write was persisted
+ * only after the map was primed by an empty read) are visible. Previously
+ * this was guarded by `frozenRepetitionRanges.size > 0`, which skipped
+ * the read after the first empty hydration and made every later lookup
+ * miss until another write happened.
+ */
 function loadFrozenRanges(): void {
-	if (!frozenRangeStorage || frozenRepetitionRanges.size > 0) {
+	if (!frozenRangeStorage) {
 		return;
 	}
 	for (const [key, range] of Object.entries(frozenRangeStorage.read())) {
-		if (typeof range?.start === 'number' && typeof range?.end === 'number' && range.end > range.start) {
+		if (isValidFrozenRange(range)) {
 			frozenRepetitionRanges.set(key, range);
 		}
 	}
@@ -94,11 +106,13 @@ export function getFrozenRepetitionRange(key: string): FrozenRepetitionRange | u
 }
 
 export function setFrozenRepetitionRange(key: string, range: FrozenRepetitionRange): void {
+	loadFrozenRanges();
 	frozenRepetitionRanges.set(key, range);
 	persistFrozenRanges();
 }
 
 export function clearFrozenRepetitionRange(key: string): void {
+	loadFrozenRanges();
 	frozenRepetitionRanges.delete(key);
 	persistFrozenRanges();
 }
@@ -126,6 +140,10 @@ export function installFrozenRepetitionStorage(storageService: Pick<IStorageServ
 			}
 		},
 		write: ranges => {
+			// Persist immediately (StorageTarget.MACHINE), not only on
+			// shutdown: a reset/restart between generation and the next
+			// save-state would otherwise lose the only record of the
+			// repetition, and a completed part would render plain.
 			storageService.store(FROZEN_RANGES_STORAGE_KEY, JSON.stringify(ranges), StorageScope.APPLICATION, StorageTarget.MACHINE);
 		},
 	};
@@ -294,9 +312,16 @@ export class ChatRepetitionMonitor extends Disposable {
 		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
 		const sourceTail = findRepeatingTail(sourceText);
 		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength || sourceTail.count < MIN_REPETITION_COUNT) {
-			this._hasFrozenDetection = false;
-			if (this._frozenKey) {
-				clearFrozenRepetitionRange(this._frozenKey);
+			// Only drop a frozen range once the streaming text has actually
+			// grown past it (i.e. this is a real non-repeating update, not
+			// an early render before the repetition starts). Clearing on
+			// every no-match render would erase the only record of a
+			// repetition detected earlier in the same stream.
+			if (this._hasFrozenDetection && renderedText.length > this._frozenEnd) {
+				this._hasFrozenDetection = false;
+				if (this._frozenKey) {
+					clearFrozenRepetitionRange(this._frozenKey);
+				}
 			}
 			this.applyHighlights([]);
 			this.reportDetectedLength([]);

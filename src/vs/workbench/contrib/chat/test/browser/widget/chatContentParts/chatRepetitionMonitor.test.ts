@@ -333,6 +333,22 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.dispose();
 		});
 
+		test('storage is read through on every lookup, not only once', () => {
+			// Regression: loadFrozenRanges used to skip the read once the
+			// in-memory map was non-empty, so a range written after the first
+			// (empty) hydration was never seen by later lookups.
+			const key = 'response-5:markdown:0';
+			const persisted: Record<string, unknown> = {};
+			const storage = {
+				get: (_key: string, _scope: unknown, defaultValue?: string) => (persisted[_key] as string | undefined) ?? defaultValue ?? '{}',
+				store: (key: string, value: string) => { persisted[key] = value; },
+			};
+			installFrozenRepetitionStorage(storage as never);
+			assert.strictEqual(getFrozenRepetitionRange(key), undefined, 'first lookup hydrates an empty map');
+			setFrozenRepetitionRange(key, { start: 0, end: 440 });
+			assert.deepStrictEqual(getFrozenRepetitionRange(key), { start: 0, end: 440 }, 'range written after an empty hydration must be visible');
+		});
+
 		test('a stored range from another part is not applied', () => {
 			const key = 'response-2:markdown:0';
 			clearFrozenRepetitionRange(key);
