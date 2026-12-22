@@ -144,6 +144,9 @@ export abstract class AbstractCustomOAIBYOKModelProvider extends AbstractOpenAIC
 			contextWindow: modelConfiguration?.contextWindow,
 			toolCalling: !!model.capabilities?.toolCalling || false,
 			vision: !!model.capabilities?.imageInput || false,
+			// The published `LanguageModelChatCapabilities` has no `video` field;
+			// read it off the (augmented) model entry when a host supplies it.
+			video: (model.capabilities as { video?: boolean } | undefined)?.video,
 			name: model.name,
 			url,
 			thinking: modelConfiguration?.thinking ?? false,

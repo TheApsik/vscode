@@ -166,6 +166,40 @@ export function rawMessageToCAPI(message: Raw.ChatMessage[] | Raw.ChatMessage, c
 	}
 
 	const out: CAPIChatMessage = toMode(OutputMode.OpenAI, message);
+	// prompt-tsx's OpenAI conversion drops `Document` parts (it only knows
+	// PDF-style documents for other APIs). Chat Completions video attachments
+	// arrive as `Document` parts with video/* media types; re-insert them as
+	// `video_url` parts (the Chat Completions shape OpenAI-compatible servers
+	// such as vLLM accept) at their original position so the wire order
+	// matches the rendered prompt.
+	if (Array.isArray(message.content)) {
+		// prompt-tsx's stringAndImageContent drops `Document` parts and, when
+		// only text survives, collapses `out.content` to a joined string. Rebuild
+		// the array form whenever any video Document is present so the video
+		// parts can be re-inserted at their original positions.
+		const isVideoDocument = (part: Raw.ChatCompletionContentPart) => part.type === ChatCompletionContentPartKind.Document && (part.documentData.mediaType === 'video/mp4' || part.documentData.mediaType === 'video/webm');
+		if (message.content.some(isVideoDocument)) {
+			const rebuilt: CAPIChatMessage['content'] extends (infer T)[] ? T[] : never[] = [];
+			for (const part of message.content) {
+				if (part.type === ChatCompletionContentPartKind.Text) {
+					rebuilt.push({ type: 'text', text: part.text } as never);
+				} else if (part.type === ChatCompletionContentPartKind.Image) {
+					rebuilt.push({ type: 'image_url', image_url: part.imageUrl } as never);
+				} else if (isVideoDocument(part)) {
+					const documentPart = part as Raw.ChatCompletionContentPart & { type: ChatCompletionContentPartKind.Document };
+					rebuilt.push({
+						type: 'video_url' as const,
+						video_url: { url: `data:${documentPart.documentData.mediaType};base64,${documentPart.documentData.data}` },
+					} as never);
+				} else if (part.type === ChatCompletionContentPartKind.Opaque && Raw.ChatCompletionContentPartOpaque.usableIn(part, OutputMode.OpenAI)) {
+					rebuilt.push(part.value as never);
+				}
+				// Other Documents (e.g. PDFs) and CacheBreakpoints stay dropped,
+				// matching prompt-tsx's Chat Completions behavior.
+			}
+			out.content = rebuilt as CAPIChatMessage['content'];
+		}
+	}
 	if ('copilot_references' in message) {
 		out.copilot_references = (message as any).copilot_references;
 	}
