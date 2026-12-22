@@ -50,6 +50,8 @@ interface _CustomEndpointModelConfig {
 	contextWindow?: number;
 	toolCalling: boolean;
 	vision: boolean;
+	/** Whether the model accepts video attachments (`video_url` / `input_file`). */
+	video?: boolean;
 	thinking?: boolean;
 	adaptiveThinking?: boolean;
 	minThinkingBudget?: number;
@@ -116,6 +118,7 @@ export class CustomEndpointBYOKModelProvider extends AbstractOpenAICompatibleLMP
 			contextWindow: modelConfiguration?.contextWindow,
 			toolCalling: !!model.capabilities?.toolCalling || false,
 			vision: !!model.capabilities?.imageInput || false,
+			video: modelConfiguration?.video ?? (model.capabilities as { video?: boolean } | undefined)?.video,
 			name: model.name,
 			url,
 			thinking: modelConfiguration?.thinking ?? false,
