@@ -265,6 +265,26 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.dispose();
 		});
 
+		test('frame top stays constant while the text keeps growing', () => {
+			// During streaming the tail grows while its start stays fixed;
+			// the frame's top edge must be locked to the first measurement
+			// instead of waving with every redraw.
+			const root = document.createElement('div');
+			root.textContent = repeat('abcdefghij ', 40);
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.reapply();
+			const firstD = getFrame(root)?.path.getAttribute('d');
+			assert.ok(firstD?.startsWith('M'), 'expected a frame');
+			root.textContent = repeat('abcdefghij ', 60);
+			monitor.reapply();
+			const secondD = getFrame(root)?.path.getAttribute('d');
+			assert.ok(secondD?.startsWith('M'), 'expected a frame after growth');
+			const firstTop = Number(firstD!.slice(firstD!.indexOf(' ') + 1).split('H')[0]);
+			const secondTop = Number(secondD!.slice(secondD!.indexOf(' ') + 1).split('H')[0]);
+			assert.strictEqual(secondTop, firstTop, 'top edge must not move while the span start is unchanged');
+			monitor.dispose();
+		});
+
 		test('highlight is frozen on completion and re-applied on re-render', () => {
 			// Detection happened during generation; after Stop the monitor must
 			// keep the frozen highlight (same start offset) on re-renders, but

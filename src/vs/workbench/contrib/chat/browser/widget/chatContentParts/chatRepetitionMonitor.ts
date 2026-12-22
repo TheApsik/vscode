@@ -222,6 +222,16 @@ export class ChatRepetitionMonitor extends Disposable {
 	private _framePath: SVGPathElement | undefined;
 	/** Spans to outline, kept so the frame can be redrawn on resize. */
 	private _frameSpans: IRepetitionSpan[] = [];
+	/**
+	 * Start offset the currently drawn frame was measured for, plus the
+	 * measured first-line geometry. While the span start is unchanged the
+	 * top/left of the frame are locked to these values: re-measuring them
+	 * on every streaming redraw let the top edge waver by a line whenever
+	 * a re-render shifted the first rect transiently.
+	 */
+	private _frameStart: number | undefined;
+	private _frameFirstTop: number | undefined;
+	private _frameFirstLeft: number | undefined;
 	/** Whether a frame was drawn (used to avoid redundant redraws). */
 	private _frameVisible = false;
 	private _drawScheduled = false;
@@ -616,8 +626,26 @@ export class ChatRepetitionMonitor extends Disposable {
 		const last = rects[rects.length - 1];
 		const left = Math.min(...rects.map(rect => rect.left)) - rootRect.left - padX;
 		const right = Math.max(...rects.map(rect => rect.right)) - rootRect.left + padX;
-		const firstLeft = first.left - rootRect.left - padX;
-		const firstTop = first.top - rootRect.top - padY;
+		// Lock the top and left to the first measurement for this span
+		// start: during streaming the start stays fixed while the text
+		// grows, but re-rendered DOM (e.g. a re-used thinking row whose
+		// layout flushes late) yields transiently different first rects,
+		// which made the top edge waver. The bottom/right still track the
+		// growing tail. Re-measure only when the span start moves (a new
+		// repetition onset) or the root itself has moved vertically.
+		const spanStart = spans[0].start;
+		let firstLeft: number;
+		let firstTop: number;
+		if (this._frameStart === spanStart && this._frameFirstTop !== undefined && this._frameFirstLeft !== undefined) {
+			firstTop = this._frameFirstTop;
+			firstLeft = this._frameFirstLeft;
+		} else {
+			firstTop = first.top - rootRect.top - padY;
+			firstLeft = first.left - rootRect.left - padX;
+			this._frameStart = spanStart;
+			this._frameFirstTop = firstTop;
+			this._frameFirstLeft = firstLeft;
+		}
 		const firstBottom = first.bottom - rootRect.top + padY;
 		const lastTop = last.top - rootRect.top - padY;
 		const lastRight = last.right - rootRect.left + padX;
@@ -671,6 +699,9 @@ export class ChatRepetitionMonitor extends Disposable {
 		this._drawScheduledDisposable?.dispose();
 		this._drawScheduledDisposable = undefined;
 		this._drawScheduled = false;
+		this._frameStart = undefined;
+		this._frameFirstTop = undefined;
+		this._frameFirstLeft = undefined;
 		this._frame?.remove();
 		this._frame = undefined;
 		this._framePath = undefined;
