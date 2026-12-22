@@ -587,13 +587,20 @@ function getLatestCompactionMessageIndex(messages: readonly Raw.ChatMessage[]): 
 type RawDocumentContentPart = Extract<Raw.ChatCompletionContentPart, { type: Raw.ChatCompletionContentPartKind.Document }>;
 
 function rawDocumentToResponsesInputFile(part: RawDocumentContentPart): OpenAI.Responses.ResponseInputFile | undefined {
-	if (part.documentData.mediaType !== 'application/pdf') {
+	const extension = part.documentData.mediaType === 'application/pdf'
+		? '.pdf'
+		: part.documentData.mediaType === 'video/mp4'
+			? '.mp4'
+			: part.documentData.mediaType === 'video/webm'
+				? '.webm'
+				: undefined;
+	if (!extension) {
 		return undefined;
 	}
 
 	return {
 		type: 'input_file',
-		filename: 'document.pdf',
+		filename: `document${extension}`,
 		file_data: `data:${part.documentData.mediaType};base64,${part.documentData.data}`,
 	};
 }

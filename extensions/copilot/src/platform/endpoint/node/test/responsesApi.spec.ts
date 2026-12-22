@@ -534,6 +534,38 @@ describe('createResponsesRequestBody', () => {
 		services.dispose();
 	});
 
+	it.each([
+		['video/mp4', '.mp4'],
+		['video/webm', '.webm'],
+	] as const)('converts %s document content parts to Responses input_file', (mediaType, extension) => {
+		const services = createPlatformServices();
+		const accessor = services.createTestingAccessor();
+		const instantiationService = accessor.get(IInstantiationService);
+		const base64Data = 'ZmFrZS12aWRlby1ieXRlcw==';
+		const messages: Raw.ChatMessage[] = [{
+			role: Raw.ChatRole.User,
+			content: [{
+				type: Raw.ChatCompletionContentPartKind.Document,
+				documentData: { data: base64Data, mediaType },
+			}],
+		}];
+
+		const body = instantiationService.invokeFunction(servicesAccessor => createResponsesRequestBody(servicesAccessor, createRequestOptions(messages, false), testEndpoint.model, testEndpoint));
+
+		expect(body.input?.[0]).toMatchObject({
+			type: 'message',
+			role: 'user',
+			content: [{
+				type: 'input_file',
+				filename: `document${extension}`,
+				file_data: `data:${mediaType};base64,${base64Data}`,
+			}],
+		});
+
+		accessor.dispose();
+		services.dispose();
+	});
+
 	it('preserves PDF document tool results as Responses input_file follow-up content', () => {
 		const services = createPlatformServices();
 		const accessor = services.createTestingAccessor();

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 
-import { AssistantMessage, PromptElement, PromptElementProps, SystemMessage, ToolMessage, UserMessage } from '@vscode/prompt-tsx';
+import { AssistantMessage, Document, PromptElement, PromptElementProps, SystemMessage, ToolMessage, UserMessage } from '@vscode/prompt-tsx';
 import * as vscode from 'vscode';
 import { LanguageModelTextPart } from 'vscode';
 import { CustomDataPartMimeTypes } from '../../../platform/endpoint/common/endpointTypes';
@@ -14,7 +14,7 @@ import { thinkingOriginFromMetadata } from '../../../platform/thinking/common/th
 import { SafetyRules } from '../../prompts/node/base/safetyRules';
 import { EditorIntegrationRules } from '../../prompts/node/panel/editorIntegrationRules';
 import { imageDataPartToTSX, ToolResult } from '../../prompts/node/panel/toolCalling';
-import { isImageDataPart } from '../common/languageModelChatMessageHelpers';
+import { isImageDataPart, isVideoDataPart } from '../common/languageModelChatMessageHelpers';
 
 export type Props = PromptElementProps<{
 	noSafety: boolean;
@@ -86,6 +86,11 @@ export class LanguageModelAccessPrompt extends PromptElement<Props> {
 					} else if (isImageDataPart(part)) {
 						const imageElement = await imageDataPartToTSX(part);
 						chatMessages.push(<UserMessage priority={0}>{imageElement}</UserMessage>);
+					} else if (isVideoDataPart(part)) {
+						// prompt-tsx has no Video element; Document carries generic
+						// binary (data + mediaType) and responsesApi forwards video/*
+						// documents as `input_file` data URLs for OpenAI-compatible servers.
+						chatMessages.push(<UserMessage priority={0}><Document data={Buffer.from(part.data).toString('base64')} mediaType={part.mimeType} /></UserMessage>);
 					} else if (part instanceof vscode.LanguageModelTextPart) {
 						chatMessages.push(<UserMessage name={message.name}>{part.value}</UserMessage>);
 					}

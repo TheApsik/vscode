@@ -56,8 +56,7 @@ export type IChatModelCapabilities = {
 		tool_calls?: boolean;
 		// Whether or not the model supports streaming, if not explicitly true we will try to parse the response as not streamed
 		streaming: boolean | undefined;
-		vision?: boolean;
-		prediction?: boolean;
+		vision?: boolean;			video?: boolean;		prediction?: boolean;
 		thinking?: boolean;
 		adaptive_thinking?: boolean;
 		max_thinking_budget?: number;

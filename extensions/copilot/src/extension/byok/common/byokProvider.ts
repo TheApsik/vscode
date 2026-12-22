@@ -45,6 +45,7 @@ export interface BYOKModelCapabilities {
 	contextWindow?: number;
 	toolCalling: boolean;
 	vision: boolean;
+	video?: boolean;
 	thinking?: boolean;
 	adaptiveThinking?: boolean;
 	minThinkingBudget?: number;
@@ -94,6 +95,7 @@ export function resolveModelInfo(modelId: string, providerName: string, knownMod
 				streaming: knownModelInfo?.streaming ?? true,
 				tool_calls: !!knownModelInfo?.toolCalling,
 				vision: !!knownModelInfo?.vision,
+				...(knownModelInfo?.video !== undefined ? { video: knownModelInfo.video } : {}),
 				thinking: !!knownModelInfo?.thinking,
 				adaptive_thinking: !!knownModelInfo?.adaptiveThinking,
 				min_thinking_budget: knownModelInfo?.minThinkingBudget,
@@ -143,6 +145,7 @@ export function byokKnownModelToAPIInfo(providerName: string, id: string, capabi
 		capabilities: {
 			toolCalling: capabilities.toolCalling,
 			imageInput: capabilities.vision,
+			...(capabilities.video !== undefined ? { video: capabilities.video } : {}),
 			editTools: capabilities.editTools,
 		},
 	};

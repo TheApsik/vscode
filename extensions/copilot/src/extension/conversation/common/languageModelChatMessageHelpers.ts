@@ -22,6 +22,15 @@ export function isImageDataPart(part: unknown): part is LanguageModelDataPart {
 	return false;
 }
 
+export const ChatVideoMimeType = {
+	MP4: 'video/mp4',
+	WEBM: 'video/webm',
+} as const;
+
+export function isVideoDataPart(part: unknown): part is LanguageModelDataPart {
+	return part instanceof LanguageModelDataPart && (part.mimeType === ChatVideoMimeType.MP4 || part.mimeType === ChatVideoMimeType.WEBM);
+}
+
 function isChatImageMimeType(mimeType: string): mimeType is ChatImageMimeType {
 	switch (mimeType) {
 		case ChatImageMimeType.JPEG:
