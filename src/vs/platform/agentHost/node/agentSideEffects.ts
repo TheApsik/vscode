@@ -633,6 +633,7 @@ export class AgentSideEffects extends Disposable {
 					maxOutputTokens: m.maxOutputTokens,
 					maxPromptTokens: m.maxPromptTokens,
 					supportsVision: m.supportsVision,
+					...(m.supportsVideo !== undefined ? { supportsVideo: m.supportsVideo } : {}),
 					policyState: m.policyState,
 					configSchema: m.configSchema,
 					...(m.modelSourceId !== undefined ? { modelSourceId: m.modelSourceId } : {}),

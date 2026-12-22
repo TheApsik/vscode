@@ -244,6 +244,8 @@ export interface SessionModelInfo {
 	maxPromptTokens?: number;
 	/** Whether the model supports vision */
 	supportsVision?: boolean;
+	/** Whether the model supports video */
+	supportsVideo?: boolean;
 	/** Policy configuration state */
 	policyState?: PolicyState;
 	/**
