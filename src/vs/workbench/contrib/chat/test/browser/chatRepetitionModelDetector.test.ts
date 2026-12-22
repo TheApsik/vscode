@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { isSameToolCall, isLastTextBlock } from '../../browser/chatRepetitionModelDetector.js';
+import { isSameToolCall, isLastTextBlock, stableStringify } from '../../browser/chatRepetitionModelDetector.js';
 import { IChatToolInvocation } from '../../common/chatService/chatService.js';
 
 suite('ChatRepetitionModelDetector', () => {
@@ -27,16 +27,37 @@ suite('ChatRepetitionModelDetector', () => {
 			assert.strictEqual(isSameToolCall(a, b), false);
 		});
 
-		test('returns false for same toolId with no toolSpecificData but different messages', () => {
-			const a = { toolId: 'readFile', invocationMessage: 'Reading foo.ts', toolSpecificData: undefined } as IChatToolInvocation;
-			const b = { toolId: 'readFile', invocationMessage: 'Reading bar.ts', toolSpecificData: undefined } as IChatToolInvocation;
+		// Regression: while streaming, invocationMessage is just the tool's
+		// display name for every call, so it must never be used to decide
+		// equality — different files read via the same tool are not a loop.
+		test('returns false when parameters are unknown, even with identical messages', () => {
+			const a = { toolId: 'readFile', invocationMessage: 'Read', toolSpecificData: undefined } as IChatToolInvocation;
+			const b = { toolId: 'readFile', invocationMessage: 'Read', toolSpecificData: undefined } as IChatToolInvocation;
 			assert.strictEqual(isSameToolCall(a, b), false);
 		});
 
-		test('returns true for same toolId with no toolSpecificData and same message', () => {
-			const a = { toolId: 'readFile', invocationMessage: 'Reading foo.ts', toolSpecificData: undefined } as IChatToolInvocation;
-			const b = { toolId: 'readFile', invocationMessage: 'Reading foo.ts', toolSpecificData: undefined } as IChatToolInvocation;
+		test('compares parameters: different files are different calls', () => {
+			const a = { toolId: 'readFile', invocationMessage: 'Read', parameters: { filePath: 'foo.ts' } } as unknown as IChatToolInvocation;
+			const b = { toolId: 'readFile', invocationMessage: 'Read', parameters: { filePath: 'bar.ts' } } as unknown as IChatToolInvocation;
+			const c = { toolId: 'readFile', invocationMessage: 'Read', parameters: { filePath: 'foo.ts', startLine: 1 } } as unknown as IChatToolInvocation;
+			const d = { toolId: 'readFile', invocationMessage: 'Read', parameters: { filePath: 'foo.ts' } } as unknown as IChatToolInvocation;
+			assert.strictEqual(isSameToolCall(a, b), false);
+			assert.strictEqual(isSameToolCall(a, c), false);
+			assert.strictEqual(isSameToolCall(a, d), true);
+		});
+
+		test('parameter comparison ignores key order', () => {
+			const a = { toolId: 'grep', parameters: { query: 'foo', includePattern: '*.ts' } } as unknown as IChatToolInvocation;
+			const b = { toolId: 'grep', parameters: { includePattern: '*.ts', query: 'foo' } } as unknown as IChatToolInvocation;
 			assert.strictEqual(isSameToolCall(a, b), true);
+		});
+
+		test('falls back to rawInput for kind: input data when parameters are absent', () => {
+			const a = makeInvocation('search', { kind: 'input', rawInput: { query: 'foo' } } as unknown as IChatToolInvocation['toolSpecificData']);
+			const b = makeInvocation('search', { kind: 'input', rawInput: { query: 'foo' } } as unknown as IChatToolInvocation['toolSpecificData']);
+			const c = makeInvocation('search', { kind: 'input', rawInput: { query: 'bar' } } as unknown as IChatToolInvocation['toolSpecificData']);
+			assert.strictEqual(isSameToolCall(a, b), true);
+			assert.strictEqual(isSameToolCall(a, c), false);
 		});
 
 		test('returns false when one has toolSpecificData and the other does not', () => {
@@ -77,13 +98,25 @@ suite('ChatRepetitionModelDetector', () => {
 			assert.strictEqual(isSameToolCall(a, b), true);
 		});
 
-		test('falls back to JSON comparison for other tool data kinds', () => {
+		test('falls back to stable comparison for other tool data kinds', () => {
 			const data = (query: string) => ({ kind: 'searchTool', query } as unknown as IChatToolInvocation['toolSpecificData']);
 			const a = makeInvocation('search', data('foo'));
 			const b = makeInvocation('search', data('foo'));
 			const c = makeInvocation('search', data('bar'));
 			assert.strictEqual(isSameToolCall(a, b), true);
 			assert.strictEqual(isSameToolCall(a, c), false);
+		});
+	});
+
+	suite('stableStringify', () => {
+
+		test('sorts object keys recursively, preserving array order', () => {
+			assert.strictEqual(
+				stableStringify({ b: 1, a: { d: 4, c: 3 } }),
+				'{"a":{"c":3,"d":4},"b":1}'
+			);
+			assert.notStrictEqual(stableStringify([1, 2]), stableStringify([2, 1]));
+			assert.strictEqual(stableStringify(undefined), 'undefined');
 		});
 	});
 

@@ -15,35 +15,75 @@ import { findRepeatingTail } from './widget/chatContentParts/chatRepetitionMonit
 import { IChatRepetitionWarningService } from './chatRepetitionWarningService.js';
 
 /**
+ * Stable JSON stringify: object keys sorted recursively so parameter
+ * equality does not depend on the order the model emitted properties in.
+ * Volatile fields (timestamps, ids) are the caller's responsibility.
+ */
+export function stableStringify(value: unknown): string {
+	if (value === null || typeof value !== 'object') {
+		return JSON.stringify(value) ?? 'undefined';
+	}
+	if (Array.isArray(value)) {
+		return `[${value.map(stableStringify).join(',')}]`;
+	}
+	const entries = Object.keys(value as Record<string, unknown>).sort()
+		.filter(key => (value as Record<string, unknown>)[key] !== undefined)
+		.map(key => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`);
+	return `{${entries.join(',')}}`;
+}
+
+/**
+ * The actual arguments a tool call was made with, if available: the live
+ * invocation's `parameters` (set once streaming completes) or, for
+ * `kind: 'input'` data, its `rawInput`.
+ */
+function getToolCallParameters(invocation: IChatToolInvocation | IChatToolInvocationSerialized): unknown {
+	const parameters = (invocation as Partial<IChatToolInvocation>).parameters;
+	if (parameters !== undefined) {
+		return parameters;
+	}
+	const data = invocation.toolSpecificData;
+	if (data?.kind === 'input') {
+		return data.rawInput;
+	}
+	return undefined;
+}
+
+/**
  * Compares two tool invocations for equality: same toolId and same
- * serialized parameters. Exported for testing.
+ * parameters. Exported for testing.
+ *
+ * The real parameters are compared whenever known. `toolSpecificData` is
+ * only a presentation hint and is absent for most tools (it is set only
+ * for terminal / input-confirmation calls), so falling back to the
+ * invocation message — which while streaming is just the tool's display
+ * name, identical for every call of that tool — would flag any sequence
+ * of distinct `Read` / `grep` calls as a loop. When the parameters are
+ * not yet known for either call, the calls cannot be distinguished and
+ * are conservatively treated as different.
  */
 export function isSameToolCall(a: IChatToolInvocation | IChatToolInvocationSerialized, b: IChatToolInvocation | IChatToolInvocationSerialized): boolean {
 	if (a.toolId !== b.toolId) {
 		return false;
 	}
+	const aParams = getToolCallParameters(a);
+	const bParams = getToolCallParameters(b);
+	if (aParams !== undefined && bParams !== undefined) {
+		return stableStringify(aParams) === stableStringify(bParams);
+	}
 	const aData = a.toolSpecificData;
 	const bData = b.toolSpecificData;
-	// When neither has toolSpecificData, we can't distinguish the calls —
-	// fall back to comparing the invocation message (which includes file
-	// paths, line ranges, etc.) to avoid false positives.
-	if (!aData && !bData) {
-		const aMsg = typeof a.invocationMessage === 'string' ? a.invocationMessage : (a.invocationMessage as { value?: string })?.value ?? '';
-		const bMsg = typeof b.invocationMessage === 'string' ? b.invocationMessage : (b.invocationMessage as { value?: string })?.value ?? '';
-		return aMsg === bMsg;
+	if (aData && bData) {
+		if (aData.kind !== bData.kind) {
+			return false;
+		}
+		// For terminal commands, compare the command line
+		if (aData.kind === 'terminal' && bData.kind === 'terminal') {
+			return getTerminalCommand(aData) === getTerminalCommand(bData);
+		}
+		return stableStringify(aData) === stableStringify(bData);
 	}
-	if (!aData || !bData) {
-		return false;
-	}
-	if (aData.kind !== bData.kind) {
-		return false;
-	}
-	// For terminal commands, compare the command line
-	if (aData.kind === 'terminal' && bData.kind === 'terminal') {
-		return getTerminalCommand(aData) === getTerminalCommand(bData);
-	}
-	// For other tool types, compare the raw data
-	return JSON.stringify(aData) === JSON.stringify(bData);
+	return false;
 }
 
 function getTerminalCommand(data: IChatToolInvocation['toolSpecificData']): string | undefined {
@@ -215,10 +255,10 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 	}
 
 	/**
-	 * Detects when the model repeatedly calls the same tool with the same
-	 * parameters (a tool loop). Tracks the last {@link TOOL_REPETITION_WINDOW}
-	 * tool calls; if the most recent tool invocation matches any earlier one in
-	 * the window (same toolId + same serialized parameters), it is a loop.
+	 * Detects a tool loop: the model repeatedly calling the same tool with
+	 * the same parameters back-to-back. Only a *consecutive* run of
+	 * identical calls counts — interleaving other tools (e.g. Read, grep,
+	 * Read of a different file) is normal investigation, not a loop.
 	 *
 	 * Returns `true` when a tool loop was detected and the warning service
 	 * has been updated, or `false` otherwise.
@@ -241,20 +281,21 @@ export class ChatRepetitionModelDetectorContribution extends Disposable implemen
 		const recentCalls = toolInvocations.slice(-windowSize);
 		const mostRecent = recentCalls[recentCalls.length - 1];
 
-		// Count how many times the most recent tool call matches earlier calls in the window
-		let matchCount = 0;
-		for (let i = 0; i < recentCalls.length - 1; i++) {
-			if (isSameToolCall(mostRecent, recentCalls[i])) {
-				matchCount++;
+		// Length of the trailing run of calls identical to the most recent one.
+		// A different call breaks the run, so a single repeat of a tool with
+		// different arguments (or separated by another tool) never trips it.
+		let runLength = 1;
+		for (let i = recentCalls.length - 2; i >= 0 && runLength < threshold; i--) {
+			if (!isSameToolCall(mostRecent, recentCalls[i])) {
+				break;
 			}
+			runLength++;
 		}
 
-		if (matchCount >= threshold - 1) {
-			// threshold - 1 because the most recent call is itself one occurrence;
-			// threshold=3 means the tool was called 3 times total (2 matches + the current call)
+		if (runLength >= threshold) {
 			this._toolCallHistory.set(sessionKey, recentCalls);
-			this._logService.debug(`[ChatRepetitionModelDetector] Tool repetition detected in session ${sessionKey}: tool "${mostRecent.toolId}" called ${matchCount + 1} times with same parameters${model.parentSessionResource ? `, parent=${model.parentSessionResource.toString()}` : ''}`);
-			this._warningService.setLength(model, matchCount + 1, model.sessionResource, model.parentSessionResource, 'tool');
+			this._logService.debug(`[ChatRepetitionModelDetector] Tool repetition detected in session ${sessionKey}: tool "${mostRecent.toolId}" called ${runLength} times consecutively with same parameters${model.parentSessionResource ? `, parent=${model.parentSessionResource.toString()}` : ''}`);
+			this._warningService.setLength(model, runLength, model.sessionResource, model.parentSessionResource, 'tool');
 			return true;
 		}
 
