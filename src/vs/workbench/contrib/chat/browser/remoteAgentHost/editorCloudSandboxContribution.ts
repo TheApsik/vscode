@@ -593,6 +593,7 @@ export class EditorCloudSandboxSessionContribution extends CloudSandboxSessionCo
 				supportsCheckpoints: true,
 				supportsPromptAttachments: true,
 				supportsImageAttachments: true,
+				supportsVideoAttachments: true,
 				get terminalCommandPrefix() { return provider.terminalCommandPrefix; },
 			},
 		}));

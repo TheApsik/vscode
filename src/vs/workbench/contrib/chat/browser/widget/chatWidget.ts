@@ -318,6 +318,7 @@ const supportsAllAttachments: Required<Omit<IChatAgentAttachmentCapabilities, 't
 	supportsToolAttachments: true,
 	supportsMCPAttachments: true,
 	supportsImageAttachments: true,
+	supportsVideoAttachments: true,
 	supportsSearchResultAttachments: true,
 	supportsInstructionAttachments: true,
 	supportsSourceControlAttachments: true,

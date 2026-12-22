@@ -486,6 +486,7 @@ export class RemoteAgentHostContribution extends Disposable implements IWorkbenc
 				supportsCheckpoints: true,
 				supportsPromptAttachments: true,
 				supportsImageAttachments: true,
+				supportsVideoAttachments: true,
 				get terminalCommandPrefix() {
 					return connection.initializeResult.get()?.terminalCommandPrefix;
 				}

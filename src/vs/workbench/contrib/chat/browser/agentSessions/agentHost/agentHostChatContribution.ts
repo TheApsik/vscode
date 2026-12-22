@@ -404,6 +404,7 @@ export class AgentHostContribution extends Disposable implements IWorkbenchContr
 				supportsFileAttachments: true,
 				supportsPromptAttachments: true,
 				supportsImageAttachments: true,
+				supportsVideoAttachments: true,
 				get terminalCommandPrefix() {
 					return ahService.initializeResult.get()?.terminalCommandPrefix;
 				}

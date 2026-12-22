@@ -36,7 +36,7 @@ import { IChatContextPickService, IChatContextValueItem, IChatContextPickerItem,
 import { IChatAttachmentResolveService } from '../attachments/chatAttachmentResolveService.js';
 import { IChatRequestToolEntry, IChatRequestToolSetEntry, IChatRequestVariableEntry, IImageVariableEntry, toToolSetVariableEntry, toToolVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 import { isToolSet, ToolDataSource } from '../../common/tools/languageModelToolsService.js';
-import { CHAT_ATTACHABLE_IMAGE_MIME_TYPES } from '../../common/model/chatModel.js';
+import { CHAT_ATTACHABLE_IMAGE_MIME_TYPES, CHAT_ATTACHABLE_VIDEO_MIME_TYPES } from '../../common/model/chatModel.js';
 import { ChatAgentLocation } from '../../common/constants.js';
 import { IChatWidget } from '../chat.js';
 import { imageToHash, isImage } from '../widget/input/editor/chatPasteProviders.js';
@@ -155,7 +155,10 @@ export class FileContextValuePick implements IChatContextValueItem {
 				canSelectFolders: false,
 				canSelectMany: true,
 				...(!widget.attachmentCapabilities.supportsFileAttachments ? {
-					filters: [{ name: localize('chatContext.attachFiles.images', "Images"), extensions: Object.keys(CHAT_ATTACHABLE_IMAGE_MIME_TYPES) }],
+					filters: [
+						{ name: localize('chatContext.attachFiles.images', "Images"), extensions: Object.keys(CHAT_ATTACHABLE_IMAGE_MIME_TYPES) },
+						...(widget.attachmentCapabilities.supportsVideoAttachments ? [{ name: localize('chatContext.attachFiles.videos', "Videos"), extensions: Object.keys(CHAT_ATTACHABLE_VIDEO_MIME_TYPES) }] : []),
+					],
 				} : {}),
 			});
 			if (!resources?.length) {
@@ -178,7 +181,11 @@ export class FileContextValuePick implements IChatContextValueItem {
 						this.notificationService.warn(localize('chatContext.attachFiles.imageUnsupported', "Could not attach {0}. Image attachments are not supported in this chat.", basename(resource)));
 						continue;
 					}
-					if (attachment.kind !== 'image' && !widget.attachmentCapabilities.supportsFileAttachments) {
+					if (attachment.kind === 'video' && !widget.attachmentCapabilities.supportsVideoAttachments) {
+						this.notificationService.warn(localize('chatContext.attachFiles.videoUnsupported', "Could not attach {0}. Video attachments are not supported in this chat.", basename(resource)));
+						continue;
+					}
+					if (attachment.kind !== 'image' && attachment.kind !== 'video' && !widget.attachmentCapabilities.supportsFileAttachments) {
 						this.notificationService.warn(localize('chatContext.attachFiles.fileUnsupported', "Could not attach {0}. File attachments are not supported in this chat.", basename(resource)));
 						continue;
 					}

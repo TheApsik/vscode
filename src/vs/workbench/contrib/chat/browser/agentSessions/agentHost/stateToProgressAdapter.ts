@@ -1986,6 +1986,17 @@ function messageAttachmentToVariableEntry(attachment: MessageAttachment, resourc
 				_meta,
 			};
 		}
+		if (attachment.displayKind === 'video') {
+			return {
+				kind: 'video',
+				id,
+				name,
+				value: uri,
+				isURL: true,
+				references: [{ kind: 'reference', reference: uri }],
+				_meta,
+			};
+		}
 		if (attachment.selection) {
 			const detail = readAttachmentDetail(attachment);
 			return {
@@ -2009,6 +2020,17 @@ function messageAttachmentToVariableEntry(attachment: MessageAttachment, resourc
 			bytes = decodeBase64(attachment.data).buffer;
 		} catch {
 			bytes = undefined;
+		}
+		if (attachment.contentType.startsWith('video/')) {
+			return {
+				kind: 'video',
+				id: generateUuid(),
+				name: attachment.label || 'video',
+				value: bytes ?? attachment.data,
+				mimeType: attachment.contentType,
+				isURL: false,
+				_meta: attachment._meta,
+			};
 		}
 		if (!attachment.contentType.startsWith('image/')) {
 			return {

@@ -33,7 +33,15 @@ export interface IByokLmImagePart {
 	readonly data: string;
 }
 
-export type IByokLmContentPart = IByokLmTextPart | IByokLmImagePart;
+export type ByokLmVideoMimeType = 'video/mp4' | 'video/webm';
+
+export interface IByokLmVideoPart {
+	readonly type: 'video';
+	readonly mimeType: ByokLmVideoMimeType;
+	readonly data: string;
+}
+
+export type IByokLmContentPart = IByokLmTextPart | IByokLmImagePart | IByokLmVideoPart;
 
 export interface IByokLmMessageItem {
 	readonly type: 'message';
@@ -214,6 +222,8 @@ export interface IByokLmModelInfo {
 	readonly maxOutputTokens?: number;
 	/** Whether the model accepts image inputs, when known. */
 	readonly supportsVision?: boolean;
+	/** Whether the model accepts video inputs, when known. */
+	readonly supportsVideo?: boolean;
 	/** Reasoning effort values advertised by the renderer model, when known. */
 	readonly supportedReasoningEfforts?: readonly string[];
 	/** Default reasoning effort advertised by the renderer model, when known. */

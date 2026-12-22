@@ -100,6 +100,15 @@ suite('ChatAttachmentResolveService', () => {
 		};
 	});
 
+	test('resolves video entries from dropped files without resizing', async () => {
+		const bytes = new Uint8Array([1, 2, 3, 4]);
+		const result = await service.resolveVideoAttachContext([{ data: bytes, name: 'clip.mp4', mimeType: 'video/mp4' }]);
+		assert.strictEqual(result.length, 1);
+		assert.strictEqual(result[0].kind, 'video');
+		assert.strictEqual((result[0] as { mimeType?: string }).mimeType, 'video/mp4');
+		assert.strictEqual(result[0].value, bytes);
+	});
+
 	test('resolves associated browser editor inputs through the live browser', async () => {
 		const browserId = 'browser-id';
 		const associatedResource = URI.file('/workspace/index.html');

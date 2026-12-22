@@ -120,6 +120,20 @@ export function getAttachableImageExtension(mimeType: string): string | undefine
 	return Object.entries(CHAT_ATTACHABLE_IMAGE_MIME_TYPES).find(([_, value]) => value === mimeType)?.[0];
 }
 
+export const CHAT_ATTACHABLE_VIDEO_MIME_TYPES: Record<string, string> = {
+	mp4: 'video/mp4',
+	webm: 'video/webm',
+};
+
+export function getAttachableVideoExtension(mimeType: string): string | undefined {
+	return Object.entries(CHAT_ATTACHABLE_VIDEO_MIME_TYPES).find(([_, value]) => value === mimeType)?.[0];
+}
+
+/** Whether the given mime type is an attachable video type. */
+export function isAttachableVideoMimeType(mimeType: string | undefined): boolean {
+	return !!mimeType && mimeType.startsWith('video/') && !!getAttachableVideoExtension(mimeType);
+}
+
 export interface IChatRequestVariableData {
 	variables: readonly IChatRequestVariableEntry[];
 }

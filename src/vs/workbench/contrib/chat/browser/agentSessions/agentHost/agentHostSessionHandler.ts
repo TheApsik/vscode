@@ -135,6 +135,7 @@ import {
 	isDebugVariableEntry,
 	isImageVariableEntry,
 	isTestResultVariableEntry,
+	isVideoVariableEntry,
 	MAX_INLINE_TEST_RESULT_OUTPUT_CHARS,
 	toChatTranscriptContextAttachmentMeta,
 	type IAgentFeedbackVariableEntry,
@@ -143,8 +144,10 @@ import {
 	type IDebugSessionVariableEntry,
 	type IElementVariableEntry,
 	type IImageVariableEntry,
+	type IVideoVariableEntry,
 	type ITestResultVariableEntry
 } from '../../../common/attachments/chatVariableEntries.js';
+
 import { toAttachedContextDynamicVariable, type IDynamicVariable } from '../../../common/attachments/chatVariables.js';
 import { coerceImageBuffer } from '../../../common/chatImageExtraction.js';
 import { ChatErrorLevel, ChatRequestQueueKind, ConfirmedReason, ElicitationState, IChatProgress, IChatQuestionAnswers, IChatService, IChatToolInvocation, IRemotePendingRequest, ToolConfirmKind, type IChatAutoModeResolutionPart, type IChatMcpAuthenticationRequired, type IChatMcpAuthenticationRequiredServer, type IChatMcpStartingServer, type IChatMultiSelectAnswer, type IChatPlanReviewResult, type IChatResponseErrorDetails, type IChatSingleSelectAnswer, type IChatSubagentToolInvocationData, type IChatTerminalToolInvocationData, type IChatToolInvocationSerialized } from '../../../common/chatService/chatService.js';
@@ -166,7 +169,7 @@ import { isModelRouterModelId, modelRouterNameFromModelId } from '../../../../..
 import { isByokLmAgentModelId, resolveByokLmReportedModelId } from '../../../../../../platform/agentHost/common/agentHostByokLm.js';
 import { AUTO_RAW_MODEL_ID, getLanguageModelDisplayNameWithProvider, ILanguageModelChatMetadata, ILanguageModelsService } from '../../../common/languageModels.js';
 import { getLanguageModelDisplayNameWithSubscriptionSource } from '../../../common/languageModelSourcePresentation.js';
-import { ChatInputStateOrigin, reviveSerializableInputState, type IChatModel, type IChatModelInputState, type IChatRequestModeInstructions, type IChatRequestVariableData, type IInputModel, type ISerializableChatModelInputState } from '../../../common/model/chatModel.js';
+import { ChatInputStateOrigin, isAttachableVideoMimeType, reviveSerializableInputState, type IChatModel, type IChatModelInputState, type IChatRequestModeInstructions, type IChatRequestVariableData, type IInputModel, type ISerializableChatModelInputState } from '../../../common/model/chatModel.js';
 import { ChatElicitationRequestPart } from '../../../common/model/chatProgressTypes/chatElicitationRequestPart.js';
 import { ChatToolInvocation } from '../../../common/model/chatProgressTypes/chatToolInvocation.js';
 import { getChatSessionType, isUntitledChatSession } from '../../../common/model/chatUri.js';
@@ -8958,6 +8961,10 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 		if (isImageVariableEntry(v)) {
 			return this._toImageAttachment(v, sessionResource, referenceRange);
 		}
+		// Video: same inline-base64 pattern as images; no resizing/transcoding.
+		if (isVideoVariableEntry(v)) {
+			return this._toVideoAttachment(v, sessionResource, referenceRange);
+		}
 		if (isAgentFeedbackVariableEntry(v)) {
 			return this._toAgentFeedbackAttachment(v);
 		}
@@ -9320,6 +9327,32 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			}
 		}
 		return attachment;
+	}
+
+	private _toVideoAttachment(v: IVideoVariableEntry, sessionResource: URI, range?: MessageAttachment['range']): MessageAttachment | undefined {
+		const buffer = coerceImageBuffer(v.value);
+		if (buffer) {
+			const contentType = isAttachableVideoMimeType(v.mimeType) ? v.mimeType as string : 'video/mp4';
+			const attachment: MessageAttachment = {
+				type: MessageAttachmentKind.EmbeddedResource,
+				label: v.name,
+				displayKind: 'video',
+				data: encodeBase64(VSBuffer.wrap(buffer)),
+				contentType,
+			};
+			if (range) {
+				attachment.range = range;
+			}
+			if (v._meta) {
+				attachment._meta = v._meta;
+			}
+			return attachment;
+		}
+		const refUri = v.references?.find(r => URI.isUri(r.reference))?.reference;
+		if (URI.isUri(refUri)) {
+			return this._toResourceAttachment(refUri, v.name, 'video', sessionResource, v._meta, range);
+		}
+		return undefined;
 	}
 
 	private _toImageAttachment(v: IImageVariableEntry, sessionResource: URI, range?: MessageAttachment['range']): MessageAttachment | undefined {

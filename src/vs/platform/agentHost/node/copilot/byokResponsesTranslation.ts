@@ -6,6 +6,7 @@
 import { decodeBase64 } from '../../../../base/common/buffer.js';
 import {
 	ByokLmImageMimeType,
+	ByokLmVideoMimeType,
 	IByokLmChatRequest,
 	IByokLmChatResult,
 	IByokLmContentPart,
@@ -21,6 +22,7 @@ interface IResponsesContentPart {
 	readonly type?: string;
 	readonly text?: string;
 	readonly image_url?: string;
+	readonly video_url?: string;
 	readonly detail?: string;
 	readonly filename?: string;
 	readonly file_data?: string;
@@ -30,6 +32,16 @@ interface IResponsesContentPart {
 interface IResponsesSummaryPart {
 	readonly type?: string;
 	readonly text?: string;
+}
+
+function isSupportedVideoMimeType(mimeType: string): mimeType is ByokLmVideoMimeType {
+	switch (mimeType) {
+		case 'video/mp4':
+		case 'video/webm':
+			return true;
+		default:
+			return false;
+	}
 }
 
 function isSupportedImageMimeType(mimeType: string): mimeType is ByokLmImageMimeType {
@@ -151,6 +163,25 @@ function toContentParts(content: string | IResponsesContentPart[] | undefined, p
 				};
 			}
 			throw new ResponsesTranslationError(`Unsupported ${partPath}.image_url`);
+		}
+		if (part.type === 'input_video' && typeof part.video_url === 'string') {
+			const match = /^data:(?<mimeType>video\/[^;,]+)(?:;[^,]*)?;base64,(?<data>.*)$/.exec(part.video_url);
+			if (match?.groups) {
+				if (!isSupportedVideoMimeType(match.groups.mimeType)) {
+					throw new ResponsesTranslationError(`Unsupported ${partPath}.video_url MIME type '${match.groups.mimeType}'`);
+				}
+				try {
+					decodeBase64(match.groups.data);
+				} catch {
+					throw new ResponsesTranslationError(`Invalid ${partPath}.video_url`);
+				}
+				return {
+					type: 'video' as const,
+					mimeType: match.groups.mimeType,
+					data: match.groups.data,
+				};
+			}
+			throw new ResponsesTranslationError(`Unsupported ${partPath}.video_url`);
 		}
 		if (part.type === 'input_file') {
 			return { type: 'text' as const, text: omittedFileText(part) };

@@ -30,7 +30,7 @@ import { IInstantiationService } from '../../../../../../../platform/instantiati
 import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
 import { ILogService } from '../../../../../../../platform/log/common/log.js';
 import { IExtensionService, isProposedApiEnabled } from '../../../../../../services/extensions/common/extensions.js';
-import { IChatRequestPasteVariableEntry, IChatRequestVariableEntry, isImageVariableEntry, toPasteVariableEntry, ChatPasteAttachmentMetadata } from '../../../../common/attachments/chatVariableEntries.js';
+import { IChatRequestPasteVariableEntry, IChatRequestVariableEntry, isImageVariableEntry, MAX_VIDEO_ATTACHMENT_SIZE_BYTES, toPasteVariableEntry, ChatPasteAttachmentMetadata } from '../../../../common/attachments/chatVariableEntries.js';
 import { chatVariableLeader } from '../../../../common/requestParser/chatParserTypes.js';
 import { IDynamicVariable } from '../../../../common/attachments/chatVariables.js';
 import { fromRelativeRange } from '../../../../common/attachments/chatInlineAttachments.js';
@@ -167,6 +167,98 @@ export function getPastedImageName(file: IDataTransferFile | undefined, existing
 		candidate = `${stem} ${counter}${extension}`;
 	}
 	return candidate;
+}
+
+export class PasteVideoProvider implements DocumentPasteEditProvider {
+	private readonly videosFolder: URI;
+
+	public readonly kind = new HierarchicalKind('chat.attach.video');
+	public readonly providedPasteEditKinds = [this.kind];
+
+	public readonly copyMimeTypes = [];
+	public readonly pasteMimeTypes = ['video/*'];
+
+	constructor(
+		private readonly pasteTargetService: IChatPasteTargetService,
+		private readonly extensionService: IExtensionService,
+		@IFileService private readonly fileService: IFileService,
+		@IEnvironmentService private readonly environmentService: IEnvironmentService,
+		@ILogService private readonly logService: ILogService,
+	) {
+		this.videosFolder = joinPath(this.environmentService.workspaceStorageHome, 'vscode-chat-videos');
+		cleanupOldImages(this.fileService, this.logService, this.videosFolder);
+	}
+
+	async provideDocumentPasteEdits(model: ITextModel, ranges: readonly IRange[], dataTransfer: IReadonlyVSDataTransfer, context: DocumentPasteContext, token: CancellationToken): Promise<DocumentPasteEditsSession | undefined> {
+		if (!this.extensionService.extensions.some(ext => isProposedApiEnabled(ext, 'chatReferenceBinaryData'))) {
+			return;
+		}
+
+		const supportedMimeTypes = ['video/mp4', 'video/webm'];
+		let mimeType: string | undefined;
+		let videoItem: IDataTransferItem | undefined;
+		for (const type of supportedMimeTypes) {
+			videoItem = dataTransfer.get(type);
+			if (videoItem) {
+				mimeType = type;
+				break;
+			}
+		}
+		if (!videoItem || !mimeType) {
+			return;
+		}
+		const videoFile = videoItem.asFile();
+		const currClipboard = await videoFile?.data();
+		if (token.isCancellationRequested || !currClipboard) {
+			return;
+		}
+		if (currClipboard.length > MAX_VIDEO_ATTACHMENT_SIZE_BYTES) {
+			this.logService.warn(`Pasted video is too large to attach (max ${MAX_VIDEO_ATTACHMENT_SIZE_BYTES} bytes).`);
+			return;
+		}
+
+		const target = this.pasteTargetService.getTarget(model.uri);
+		if (!target) {
+			return;
+		}
+
+		const tempDisplayName = getPastedImageName(videoFile, target.attachments.map(attachment => attachment.name));
+		const fileReference = await createFileForMedia(this.fileService, this.videosFolder, currClipboard, mimeType);
+		if (token.isCancellationRequested || !fileReference) {
+			return;
+		}
+
+		const videoContext = await getVideoAttachContext(currClipboard, mimeType, token, tempDisplayName, fileReference);
+		if (token.isCancellationRequested || !videoContext) {
+			return;
+		}
+
+		const currentContextIds = new Set(target.attachments.map(attachment => attachment.id));
+		if (currentContextIds.has(videoContext.id)) {
+			return;
+		}
+
+		const edit = createCustomPasteEdit(model, [videoContext], mimeType, this.kind, localize('pastedVideoAttachment', 'Pasted Video Attachment'), this.pasteTargetService);
+		return createEditSession(edit);
+	}
+}
+
+async function getVideoAttachContext(data: Uint8Array, mimeType: string, token: CancellationToken, displayName: string, resource: URI): Promise<IChatRequestVariableEntry | undefined> {
+	const videoHash = await imageToHash(data);
+	if (token.isCancellationRequested) {
+		return undefined;
+	}
+
+	return {
+		kind: 'video',
+		value: data,
+		id: videoHash,
+		name: displayName,
+		icon: Codicon.fileMedia,
+		mimeType,
+		isPasted: true,
+		references: [{ reference: resource, kind: 'reference' }]
+	};
 }
 
 async function getImageAttachContext(data: Uint8Array, mimeType: string, token: CancellationToken, displayName: string, resource: URI): Promise<IChatRequestVariableEntry | undefined> {
@@ -973,6 +1065,7 @@ export class ChatPasteProvidersFeature extends Disposable {
 		const chatInputProviders: DocumentPasteEditProvider[] = [
 			instaService.createInstance(CopyAttachmentsProvider),
 			new PasteImageProvider(pasteTargetService, extensionService, userImageAttachmentService, fileService, environmentService, logService),
+			new PasteVideoProvider(pasteTargetService, extensionService, fileService, environmentService, logService),
 			new PasteTextProvider(pasteTargetService, modelService, logService, configurationService),
 			new PasteHtmlProvider(),
 		];

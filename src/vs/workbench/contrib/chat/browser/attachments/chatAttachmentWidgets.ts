@@ -84,8 +84,9 @@ import { buildOpenSessionLinkForChat } from '../../../../../platform/agentHost/c
 import { IAgentHostConnectionsService } from '../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { AGENT_HOST_CHAT_OWNER_TIMEOUT_MS, resolveAgentHostChatOwner } from '../agentSessions/agentHost/agentHostChatOwner.js';
 import { coerceImageBuffer } from '../../common/chatImageExtraction.js';
+import { CHAT_ATTACHABLE_VIDEO_MIME_TYPES } from '../../common/model/chatModel.js';
 import { ChatConfiguration } from '../../common/constants.js';
-import { getImageAttachmentLimit, isPastedTextArtifact, IChatRequestPasteVariableEntry, IChatRequestVariableEntry, IBrowserViewVariableEntry, IChatRequestChatReferenceVariableEntry, IChatRequestTranscriptContextVariableEntry, IDebugSessionVariableEntry, IElementVariableEntry, INotebookOutputVariableEntry, IPromptFileVariableEntry, IPromptTextVariableEntry, ISCMHistoryItemVariableEntry, ITestResultVariableEntry, OmittedState, PromptFileVariableKind, ChatRequestToolReferenceEntry, ISCMHistoryItemChangeVariableEntry, ISCMHistoryItemChangeRangeVariableEntry, ITerminalVariableEntry, isStringVariableEntry, resolveChatContextIcon, ChatContextIconPath } from '../../common/attachments/chatVariableEntries.js';
+import { getImageAttachmentLimit, isPastedTextArtifact, IChatRequestPasteVariableEntry, IChatRequestVariableEntry, IBrowserViewVariableEntry, IChatRequestChatReferenceVariableEntry, IChatRequestTranscriptContextVariableEntry, IDebugSessionVariableEntry, IElementVariableEntry, INotebookOutputVariableEntry, IPromptFileVariableEntry, IPromptTextVariableEntry, ISCMHistoryItemVariableEntry, ITestResultVariableEntry, OmittedState, PromptFileVariableKind, ChatRequestToolReferenceEntry, ISCMHistoryItemChangeVariableEntry, ISCMHistoryItemChangeRangeVariableEntry, ITerminalVariableEntry, isStringVariableEntry, isVideoVariableEntry, modelSupportsVideo, resolveChatContextIcon, ChatContextIconPath } from '../../common/attachments/chatVariableEntries.js';
 import { ILanguageModelChatMetadataAndIdentifier, ILanguageModelsService, isAutoLanguageModel } from '../../common/languageModels.js';
 import { ILanguageModelToolsService, isToolSet } from '../../common/tools/languageModelToolsService.js';
 import { getCleanPromptName } from '../../common/promptSyntax/config/promptFileLocations.js';
@@ -1029,6 +1030,73 @@ export class PasteAttachmentWidget extends AbstractChatAttachmentWidget {
 				await this.instantiationService.invokeFunction(openPastedTextArtifact, attachment);
 			}));
 		}
+	}
+}
+
+export class VideoAttachmentWidget extends AbstractChatAttachmentWidget {
+
+	constructor(
+		resource: URI | undefined,
+		attachment: IChatRequestVariableEntry,
+		currentLanguageModel: ILanguageModelChatMetadataAndIdentifier | undefined,
+		options: { shouldFocusClearButton: boolean; supportsDeletion: boolean; isCurrentInput?: boolean },
+		container: HTMLElement,
+		contextResourceLabels: ResourceLabels,
+		@ICommandService commandService: ICommandService,
+		@IOpenerService openerService: IOpenerService,
+		@IConfigurationService configurationService: IConfigurationService,
+		@ILabelService private readonly labelService: ILabelService,
+		@IFileService private readonly fileService: IFileService,
+	) {
+		super(attachment, options, container, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService);
+		this.element.classList.add('video-attachment');
+
+		const modelName = currentLanguageModel?.metadata.name;
+		const omittedState = getEffectiveImageOmittedState(attachment.omittedState, currentLanguageModel, options.isCurrentInput);
+		const ref = attachment.references?.[0]?.reference;
+		resource = ref && URI.isUri(ref) ? ref : undefined;
+		const mimeType = isVideoVariableEntry(attachment) ? attachment.mimeType ?? CHAT_ATTACHABLE_VIDEO_MIME_TYPES.mp4 : CHAT_ATTACHABLE_VIDEO_MIME_TYPES.mp4;
+		const videoData = coerceImageBuffer(attachment.value);
+		const fullName = resource ? this.labelService.getUriLabel(resource) : (attachment.fullName || attachment.name);
+
+		let ariaLabel: string;
+		if (omittedState === OmittedState.Full && modelName && !modelSupportsVideo(currentLanguageModel?.metadata)) {
+			ariaLabel = localize('chat.unsupportedVideoAttachment', "Video not sent because {0} does not support video: {1}", modelName, attachment.name);
+		} else if (omittedState === OmittedState.Full) {
+			ariaLabel = localize('chat.omittedVideoAttachment', "Omitted this video: {0}", attachment.name);
+		} else {
+			ariaLabel = localize('chat.videoAttachment', "Attached video, {0}", attachment.name);
+		}
+		this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
+		this.label.setLabel(fullName);
+
+		const url = videoData ? URL.createObjectURL(new Blob([videoData as BlobPart], { type: mimeType })) : undefined;
+		const store = this._register(new DisposableStore());
+		store.add(toDisposable(() => { if (url) { URL.revokeObjectURL(url); } }));
+
+		const pill = dom.append(this.element, dom.$('div.chat-attached-context-pill'));
+		const video = dom.append(pill, dom.$<HTMLVideoElement>('video.chat-attached-context-pill-video', { src: url ?? '', controls: true, preload: 'metadata', 'aria-label': fullName, muted: true, playsinline: true }));
+		const fallback = dom.append(pill, dom.$('span.chat-attached-context-video-icon', undefined, renderIcon(Codicon.fileMedia)));
+		if (url) {
+			dom.hide(fallback);
+			store.add(dom.addDisposableListener(video, dom.EventType.ERROR, () => { dom.show(fallback); }));
+		} else if (resource) {
+			void this.fileService.readFile(resource).then(readFile => {
+				if (store.isDisposed) { return; }
+				const resourceUrl = URL.createObjectURL(new Blob([readFile.value.buffer as BlobPart], { type: mimeType }));
+				store.add(toDisposable(() => URL.revokeObjectURL(resourceUrl)));
+				video.src = resourceUrl;
+				dom.hide(fallback);
+			}).catch(() => { /* keep icon fallback */ });
+		}
+		this.element.style.cursor = 'pointer';
+		this._register(registerOpenEditorListeners(this.element, async () => {
+			if (resource) {
+				await this.openResource(resource, { editorOptions: { preserveFocus: true } }, false, undefined);
+			} else if (video.paused) {
+				await video.play();
+			}
+		}));
 	}
 }
 

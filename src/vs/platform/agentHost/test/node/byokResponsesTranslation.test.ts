@@ -135,6 +135,26 @@ suite('byokResponsesTranslation', () => {
 		]);
 	});
 
+	test('translates input_video data URLs to video parts and rejects unsupported video mime types', () => {
+		const body: IResponsesRequest = {
+			model: 'm',
+			input: [{ type: 'message', role: 'user', content: [
+				{ type: 'input_text', text: 'describe this' },
+				{ type: 'input_video', video_url: 'data:video/mp4;base64,dmlkZW8=' },
+			] }],
+		};
+		assert.deepStrictEqual(responsesRequestToBridge('acme', body).input, [
+			{ type: 'message', role: 'user', content: [
+				{ type: 'text', text: 'describe this' },
+				{ type: 'video', mimeType: 'video/mp4', data: 'dmlkZW8=' },
+			] },
+		]);
+		assert.throws(() => responsesRequestToBridge('acme', {
+			model: 'm',
+			input: [{ type: 'message', role: 'user', content: [{ type: 'input_video', video_url: 'data:video/avi;base64,dmlkZW8=' }] }],
+		}), /Unsupported .*video_url MIME type 'video\/avi'/);
+	});
+
 	test('offers client-executed tool search as a function, with the tools its searches loaded', () => {
 		const readFile = { type: 'function', name: 'readFile', description: 'read', parameters: { type: 'object' } };
 		const getWeather = { type: 'function', name: 'getWeather', description: 'weather', parameters: { type: 'object' } };

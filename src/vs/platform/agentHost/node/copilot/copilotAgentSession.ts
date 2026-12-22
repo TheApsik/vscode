@@ -191,6 +191,12 @@ import { agentModelCallMetaKey, readAgentModelCallDiagnostics } from '../../comm
 
 type CopilotSdkAttachment = Required<MessageOptions>['attachments'][number];
 
+/** Video MIME types that the Copilot runtime materializes natively from `type: 'blob'`. */
+const COPILOT_SDK_VIDEO_MIME_TYPES = new Set([
+	'video/mp4',
+	'video/webm',
+]);
+
 /** Raster image MIME types that the Copilot runtime materializes natively from `type: 'blob'`. */
 const COPILOT_SDK_BINARY_IMAGE_MIME_TYPES = new Set([
 	'image/png',
@@ -8973,6 +8979,7 @@ export class CopilotAgentSession extends Disposable {
 		const nativeDocMime = COPILOT_SDK_NATIVE_DOCUMENT_MIME_BY_EXTENSION[extname(uri).toLowerCase()];
 		const declaredMime = metaContentType ?? detectedMediaMime ?? nativeDocMime;
 		const isBinaryImage = declaredMime !== undefined && COPILOT_SDK_BINARY_IMAGE_MIME_TYPES.has(declaredMime);
+		const isVideo = declaredMime !== undefined && COPILOT_SDK_VIDEO_MIME_TYPES.has(declaredMime);
 
 		try {
 			const stat = await this._fileService.stat(uri);
@@ -8980,7 +8987,7 @@ export class CopilotAgentSession extends Disposable {
 				return undefined;
 			}
 			const isNativeDocument = declaredMime !== undefined && COPILOT_SDK_NATIVE_DOCUMENT_MIME_TYPES.has(declaredMime);
-			const maxBytes = isBinaryImage || isNativeDocument
+			const maxBytes = isBinaryImage || isNativeDocument || isVideo
 				? COPILOT_SDK_NATIVE_DOCUMENT_BLOB_MAX_BYTES
 				: COPILOT_SDK_INLINE_TEXT_BLOB_MAX_BYTES;
 			if (typeof stat.size === 'number' && stat.size > maxBytes) {
@@ -8993,7 +9000,7 @@ export class CopilotAgentSession extends Disposable {
 				return undefined;
 			}
 			let mimeType: string | undefined;
-			if (isBinaryImage || isNativeDocument) {
+			if (isBinaryImage || isNativeDocument || isVideo) {
 				mimeType = declaredMime;
 			} else if (declaredMime === 'image/svg+xml') {
 				mimeType = 'text/xml';

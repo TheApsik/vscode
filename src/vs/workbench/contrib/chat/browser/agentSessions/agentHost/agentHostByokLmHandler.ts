@@ -205,6 +205,7 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 					maxPromptTokens: metadata.maxInputTokens,
 					maxOutputTokens: metadata.maxOutputTokens,
 					supportsVision: !!metadata.capabilities?.vision,
+					supportsVideo: !!metadata.capabilities?.video,
 					...(supportedReasoningEfforts?.length ? { supportedReasoningEfforts } : {}),
 					...(defaultReasoningEffort !== undefined ? { defaultReasoningEffort } : {}),
 				};
@@ -337,8 +338,12 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 				} else {
 					result.push({ type: 'text', value: part.text });
 				}
-			} else {
+			} else if (part.type === 'image') {
 				result.push({ type: 'image_url', value: { mimeType: this._toChatImageMimeType(part.mimeType), data: decodeBase64(part.data) } });
+			} else {
+				// Video travels as a generic data part; converters that support video
+				// (e.g. Gemini inlineData, OpenAI video_url) pick it up by mime type.
+				result.push({ type: 'data', mimeType: part.mimeType, data: decodeBase64(part.data) });
 			}
 		}
 		return result.length ? result : [{ type: 'text', value: '' }];

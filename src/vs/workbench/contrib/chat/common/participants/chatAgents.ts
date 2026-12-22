@@ -40,6 +40,7 @@ export interface IChatAgentHistoryEntry {
 
 export interface IChatAgentAttachmentCapabilities {
 	supportsFileAttachments?: boolean;
+	supportsVideoAttachments?: boolean;
 	supportsToolAttachments?: boolean;
 	supportsMCPAttachments?: boolean;
 	supportsImageAttachments?: boolean;

@@ -26,8 +26,8 @@ import { createNotebookOutputVariableEntry, NOTEBOOK_CELL_OUTPUT_MIME_TYPE_LIST_
 import { getOutputViewModelFromId } from '../../../notebook/browser/controller/cellOutputActions.js';
 import { getNotebookEditorFromEditorPane } from '../../../notebook/browser/notebookBrowser.js';
 import { SCMHistoryItemTransferData } from '../../../scm/browser/scmHistoryChatContext.js';
-import { CHAT_ATTACHABLE_IMAGE_MIME_TYPES, getAttachableImageExtension } from '../../common/model/chatModel.js';
-import { IBrowserViewVariableEntry, IChatRequestVariableEntry, OmittedState, IDiagnosticVariableEntry, IDiagnosticVariableEntryFilterData, ISymbolVariableEntry, ISCMHistoryItemVariableEntry, MAX_IMAGE_ATTACHMENT_LIMIT } from '../../common/attachments/chatVariableEntries.js';
+import { CHAT_ATTACHABLE_IMAGE_MIME_TYPES, CHAT_ATTACHABLE_VIDEO_MIME_TYPES, getAttachableImageExtension, isAttachableVideoMimeType } from '../../common/model/chatModel.js';
+import { IBrowserViewVariableEntry, IChatRequestVariableEntry, OmittedState, IDiagnosticVariableEntry, IDiagnosticVariableEntryFilterData, ISymbolVariableEntry, ISCMHistoryItemVariableEntry, MAX_IMAGE_ATTACHMENT_LIMIT, MAX_VIDEO_ATTACHMENT_SIZE_BYTES } from '../../common/attachments/chatVariableEntries.js';
 import { imageToHash } from '../widget/input/editor/chatPasteProviders.js';
 import { resizeImage } from '../chatImageUtils.js';
 import { BrowserViewUri } from '../../../../../platform/browserView/common/browserViewUri.js';
@@ -46,6 +46,8 @@ export interface IChatAttachmentResolveService {
 
 	resolveImageEditorAttachContext(resource: URI, data?: VSBuffer, mimeType?: string): Promise<IChatRequestVariableEntry | undefined>;
 	resolveImageAttachContext(images: ImageTransferData[]): Promise<IChatRequestVariableEntry[]>;
+	resolveVideoEditorAttachContext(resource: URI, data?: VSBuffer, mimeType?: string): Promise<IChatRequestVariableEntry | undefined>;
+	resolveVideoAttachContext(videos: ImageTransferData[]): Promise<IChatRequestVariableEntry[]>;
 	resolveMarkerAttachContext(markers: MarkerTransferData[]): IDiagnosticVariableEntry[];
 	resolveSymbolsAttachContext(symbols: DocumentSymbolTransferData[]): ISymbolVariableEntry[];
 	resolveNotebookOutputAttachContext(data: NotebookCellOutputTransferData): IChatRequestVariableEntry[];
@@ -107,6 +109,11 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		const imageContext = await this.resolveImageEditorAttachContext(editor.resource);
 		if (imageContext) {
 			return this.extensionService.extensions.some(ext => isProposedApiEnabled(ext, 'chatReferenceBinaryData')) ? imageContext : undefined;
+		}
+
+		const videoContext = await this.resolveVideoEditorAttachContext(editor.resource);
+		if (videoContext) {
+			return this.extensionService.extensions.some(ext => isProposedApiEnabled(ext, 'chatReferenceBinaryData')) ? videoContext : undefined;
 		}
 
 		return await this.resolveResourceAttachContext(editor.resource, stat.isDirectory);
@@ -260,6 +267,69 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 			isDirectory: false,
 			omittedState: image.omittedState || OmittedState.NotOmitted,
 			references: image.resource ? [{ reference: image.resource, kind: 'reference' }] : []
+		})));
+	}
+
+	public async resolveVideoEditorAttachContext(resource: URI, data?: VSBuffer, mimeType?: string): Promise<IChatRequestVariableEntry | undefined> {
+		if (!resource) {
+			return undefined;
+		}
+
+		if (mimeType) {
+			if (!isAttachableVideoMimeType(mimeType)) {
+				return undefined;
+			}
+		} else {
+			const match = SUPPORTED_VIDEO_EXTENSIONS_REGEX.exec(resource.path);
+			if (!match) {
+				return undefined;
+			}
+			mimeType = CHAT_ATTACHABLE_VIDEO_MIME_TYPES[match[1].toLowerCase()];
+		}
+		const fileName = basename(resource);
+
+		let dataBuffer: VSBuffer | undefined;
+		if (data) {
+			dataBuffer = data;
+		} else {
+			let stat;
+			try {
+				stat = await this.fileService.stat(resource);
+			} catch {
+				return undefined;
+			}
+			if (stat.size > MAX_VIDEO_ATTACHMENT_SIZE_BYTES) {
+				this.dialogService.error(localize('videoTooLarge', 'Video is too large'), localize('videoTooLargeMessage', 'The video {0} is too large to be attached.', fileName));
+				throw new Error('Video is too large');
+			}
+			const readFile = await this.fileService.readFile(resource);
+			dataBuffer = readFile.value;
+		}
+
+		const videoContexts = await this.resolveVideoAttachContext([{
+			id: resource.toString(),
+			name: fileName,
+			data: dataBuffer.buffer,
+			icon: Codicon.fileMedia,
+			resource: resource,
+			mimeType: mimeType,
+		}]);
+		return videoContexts[0];
+	}
+
+	public resolveVideoAttachContext(videos: ImageTransferData[]): Promise<IChatRequestVariableEntry[]> {
+		return Promise.all(videos.map(async video => ({
+			id: video.id || await imageToHash(video.data),
+			name: video.name,
+			fullName: video.resource ? video.resource.path : undefined,
+			value: video.data,
+			icon: video.icon ?? Codicon.fileMedia,
+			kind: 'video' as const,
+			isFile: false,
+			isDirectory: false,
+			omittedState: video.omittedState || OmittedState.NotOmitted,
+			mimeType: video.mimeType,
+			references: video.resource ? [{ reference: video.resource, kind: 'reference' }] : []
 		})));
 	}
 
@@ -439,6 +509,7 @@ export type ImageTransferData = {
 	omittedState?: OmittedState;
 };
 const SUPPORTED_IMAGE_EXTENSIONS_REGEX = new RegExp(`\\.(${Object.keys(CHAT_ATTACHABLE_IMAGE_MIME_TYPES).join('|')})$`, 'i');
+const SUPPORTED_VIDEO_EXTENSIONS_REGEX = new RegExp(`\\.(${Object.keys(CHAT_ATTACHABLE_VIDEO_MIME_TYPES).join('|')})$`, 'i');
 
 function getMimeTypeFromPath(match: RegExpExecArray): string | undefined {
 	const ext = match[1].toLowerCase();

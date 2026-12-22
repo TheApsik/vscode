@@ -302,6 +302,7 @@ export interface ILanguageModelChatMetadata {
 	};
 	readonly capabilities?: {
 		readonly vision?: boolean;
+		readonly video?: boolean;
 		readonly toolCalling?: boolean;
 		readonly agentMode?: boolean;
 		readonly editTools?: ReadonlyArray<string>;

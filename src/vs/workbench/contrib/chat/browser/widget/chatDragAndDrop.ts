@@ -38,6 +38,7 @@ enum ChatDragAndDropType {
 	FILE_EXTERNAL,
 	FOLDER,
 	IMAGE,
+	VIDEO,
 	SYMBOL,
 	HTML,
 	MARKER,
@@ -341,6 +342,8 @@ export class ChatDragAndDrop extends Themable {
 			return ChatDragAndDropType.SCM_HISTORY_ITEM;
 		} else if (containsImageDragType(e)) {
 			return this.extensionService.extensions.some(ext => isProposedApiEnabled(ext, 'chatReferenceBinaryData')) ? ChatDragAndDropType.IMAGE : undefined;
+		} else if (containsVideoDragType(e)) {
+			return this.extensionService.extensions.some(ext => isProposedApiEnabled(ext, 'chatReferenceBinaryData')) ? ChatDragAndDropType.VIDEO : undefined;
 		} else if (containsDragType(e, 'text/html')) {
 			return ChatDragAndDropType.HTML;
 		} else if (containsDragType(e, CodeDataTransfers.SYMBOLS)) {
@@ -400,6 +403,7 @@ export class ChatDragAndDrop extends Themable {
 			case ChatDragAndDropType.FILE_EXTERNAL: return localize('file', 'File');
 			case ChatDragAndDropType.FOLDER: return localize('folder', 'Folder');
 			case ChatDragAndDropType.IMAGE: return localize('image', 'Image');
+			case ChatDragAndDropType.VIDEO: return localize('video', 'Video');
 			case ChatDragAndDropType.SYMBOL: return localize('symbol', 'Symbol');
 			case ChatDragAndDropType.MARKER: return localize('problem', 'Problem');
 			case ChatDragAndDropType.HTML: return localize('url', 'URL');
@@ -563,6 +567,22 @@ export class ChatDragAndDrop extends Themable {
 			imageTransferData.push(...imageTransferDataFromFiles.filter(data => !!data));
 		}
 
+		// Video Web File Drag and Drop
+		let videoContexts: IChatRequestVariableEntry[] = [];
+		const videoFiles = extractVideoFilesFromDragEvent(e);
+		if (videoFiles.length) {
+			const videoTransferData = await Promise.all(videoFiles.map(async file => {
+				try {
+					const buffer = await file.arrayBuffer();
+					return { data: new Uint8Array(buffer), name: file.name, mimeType: file.type };
+				} catch (error) {
+					this.logService.error('Error reading video file:', error);
+				}
+				return undefined;
+			}));
+			videoContexts = await this.chatAttachmentResolveService.resolveVideoAttachContext(videoTransferData.filter(data => !!data));
+		}
+
 		// Image Web URL Drag and Drop
 		const imageUrls = extractUrlsFromDragEvent(e);
 		if (imageUrls.length) {
@@ -570,7 +590,8 @@ export class ChatDragAndDrop extends Themable {
 			imageTransferData.push(...imageTransferDataFromUrl.filter(data => !!data));
 		}
 
-		return await this.chatAttachmentResolveService.resolveImageAttachContext(imageTransferData);
+		const imageContexts = await this.chatAttachmentResolveService.resolveImageAttachContext(imageTransferData);
+		return [...videoContexts, ...imageContexts];
 	}
 
 	private setOverlay(target: HTMLElement, type: ChatDragAndDropType | undefined): void {
@@ -702,4 +723,26 @@ function extractImageFilesFromDragEvent(e: DragEvent): File[] {
 	}
 
 	return Array.from(files).filter(file => file.type.startsWith('image/'));
+}
+
+function containsVideoDragType(e: DragEvent): boolean {
+	if (containsDragType(e, DataTransfers.FILES)) {
+		const files = e.dataTransfer?.files;
+		if (files && files.length > 0) {
+			return Array.from(files).some(file => file.type.startsWith('video/'));
+		}
+		const items = e.dataTransfer?.items;
+		if (items && items.length > 0) {
+			return Array.from(items).some(item => item.type.startsWith('video/'));
+		}
+	}
+	return false;
+}
+
+function extractVideoFilesFromDragEvent(e: DragEvent): File[] {
+	const files = e.dataTransfer?.files;
+	if (!files) {
+		return [];
+	}
+	return Array.from(files).filter(file => file.type.startsWith('video/'));
 }

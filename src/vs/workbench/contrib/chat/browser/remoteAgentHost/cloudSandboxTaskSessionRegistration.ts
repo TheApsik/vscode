@@ -67,7 +67,7 @@ export class CloudSandboxTaskSessionRegistration extends Disposable {
 			},
 			supportsAutoModel: true,
 			agentHostProviderId: CLOUD_SANDBOX_AGENT_PROVIDER,
-			capabilities: { supportsCheckpoints: true, supportsPromptAttachments: true, supportsImageAttachments: true },
+			capabilities: { supportsCheckpoints: true, supportsPromptAttachments: true, supportsImageAttachments: true, supportsVideoAttachments: true },
 		}));
 		this._register(sessionsService.registerChatSessionContentProvider(CLOUD_SANDBOX_TASK_SCHEME, {
 			provideChatSessionContent: (resource, token) => routing.open(resource, token),

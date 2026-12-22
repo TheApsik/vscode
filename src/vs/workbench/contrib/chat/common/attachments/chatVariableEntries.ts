@@ -377,6 +377,19 @@ export interface IImageVariableEntry extends IBaseChatRequestVariableEntry {
 	readonly mimeType?: string;
 }
 
+/**
+ * Maximum size of a video attachment. Videos are embedded as base64 in the
+ * request, so the cap keeps the transport payload bounded.
+ */
+export const MAX_VIDEO_ATTACHMENT_SIZE_BYTES = 32 * 1024 * 1024;
+
+export interface IVideoVariableEntry extends IBaseChatRequestVariableEntry {
+	readonly kind: 'video';
+	readonly isPasted?: boolean;
+	readonly isURL?: boolean;
+	readonly mimeType?: string;
+}
+
 export interface INotebookOutputVariableEntry extends IBaseChatRequestVariableEntry {
 	readonly kind: 'notebookOutput';
 	readonly outputIndex?: number;
@@ -1083,7 +1096,7 @@ export function isSessionLinkVariableEntry(entry: IChatRequestVariableEntry): en
 }
 
 export type IChatRequestVariableEntry = IGenericChatRequestVariableEntry | IChatRequestImplicitVariableEntry | IChatRequestPasteVariableEntry
-	| ISymbolVariableEntry | ICommandResultVariableEntry | IDiagnosticVariableEntry | IImageVariableEntry
+	| ISymbolVariableEntry | ICommandResultVariableEntry | IDiagnosticVariableEntry | IImageVariableEntry | IVideoVariableEntry
 	| IChatRequestToolEntry | IChatRequestToolSetEntry
 	| IChatRequestDirectoryEntry | IChatRequestFileEntry | INotebookOutputVariableEntry | IElementVariableEntry
 	| IPromptFileVariableEntry | IPromptTextVariableEntry
@@ -1228,8 +1241,17 @@ export function isImageVariableEntry(obj: IChatRequestVariableEntry): obj is IIm
 	return obj.kind === 'image';
 }
 
-export function isExplicitFileOrImageVariableEntry(obj: IChatRequestVariableEntry): obj is IChatRequestFileEntry | IChatRequestDirectoryEntry | IImageVariableEntry | IChatRequestPasteVariableEntry {
-	return obj.kind === 'file' || obj.kind === 'directory' || obj.kind === 'image'
+export function isVideoVariableEntry(obj: IChatRequestVariableEntry): obj is IVideoVariableEntry {
+	return obj.kind === 'video';
+}
+
+/** Whether the model accepts video attachments. */
+export function modelSupportsVideo(model: Pick<ILanguageModelChatMetadata, 'capabilities'> | undefined): boolean {
+	return model?.capabilities?.video === true;
+}
+
+export function isExplicitFileOrImageVariableEntry(obj: IChatRequestVariableEntry): obj is IChatRequestFileEntry | IChatRequestDirectoryEntry | IImageVariableEntry | IVideoVariableEntry | IChatRequestPasteVariableEntry {
+	return obj.kind === 'file' || obj.kind === 'directory' || obj.kind === 'image' || obj.kind === 'video'
 		|| (isPasteVariableEntry(obj) && obj._meta?.[ChatPasteAttachmentMetadata.FileSnapshot] === true);
 }
 

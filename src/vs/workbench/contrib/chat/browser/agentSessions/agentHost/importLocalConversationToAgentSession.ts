@@ -23,11 +23,12 @@ import { identityAgentHostResourceUriMapper, type IAgentHostResourceUriMapper } 
 import type { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { MessageAttachmentKind, MessageKind, readUsageInfoMeta, ResponsePartKind, ToolCallCancellationReason, ToolCallConfirmationReason, ToolCallStatus, ToolResultContentType, TurnState, type AgentSelection, type ErrorInfo, type ITurnTokenTotal, type MessageAttachment, type ModelSelection, type ResponsePart, type StringOrMarkdown, type ToolCallCancelledState, type ToolCallCompletedState, type ToolResultContent, type Turn, type UsageInfo } from '../../../../../../platform/agentHost/common/state/sessionState.js';
 import { ElicitationState, IChatToolInvocation, isLegacyChatTerminalToolInvocationData, ToolConfirmKind, type IChatCodeCitation, type IChatConfirmation, type IChatContentInlineReference, type IChatContentReference, type IChatElicitationRequest, type IChatElicitationRequestSerialized, type IChatInfoMessage, type IChatMultiDiffData, type IChatMultiDiffDataSerialized, type IChatMultiDiffInnerData, type IChatQuestion, type IChatQuestionAnswerValue, type IChatQuestionCarousel, type IChatToolInvocationSerialized, type IChatWarningMessage, type IToolResultOutputDetailsSerialized, type ToolDeniedReason } from '../../../common/chatService/chatService.js';
-import { isImageVariableEntry, type IChatRequestVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
+import { isImageVariableEntry, isVideoVariableEntry, type IChatRequestVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
+
 import { coerceImageBuffer } from '../../../common/chatImageExtraction.js';
 import { LanguageModelPartAudience, type ILanguageModelsService } from '../../../common/languageModels.js';
 import { getDisplayedQuestionText } from '../../../common/chatService/chatQuestionCarouselHelpers.js';
-import { getCodeCitationsMessage, type IChatModel, type IChatProgressResponseContent, type IChatRequestModel } from '../../../common/model/chatModel.js';
+import { getCodeCitationsMessage, isAttachableVideoMimeType, type IChatModel, type IChatProgressResponseContent, type IChatRequestModel } from '../../../common/model/chatModel.js';
 import { isToolResultInputOutputDetails, isToolResultOutputDetails, type IToolResultOutputDetails, type ToolInputOutputEmbedded, type ToolInputOutputReference } from '../../../common/tools/languageModelToolsService.js';
 
 /** Renders a chat message (plain string or markdown) as plain text. */
@@ -835,6 +836,20 @@ function variableToAttachment(variable: IChatRequestVariableEntry, resourceUris:
 		}
 		const reference = variable.references?.find(r => URI.isUri(r.reference))?.reference;
 		return URI.isUri(reference) ? resourceAttachment(reference, variable.name, 'image', resourceUris) : undefined;
+	}
+	if (isVideoVariableEntry(variable)) {
+		const bytes = coerceImageBuffer(variable.value);
+		if (bytes) {
+			return {
+				type: MessageAttachmentKind.EmbeddedResource,
+				label: variable.name,
+				displayKind: 'video',
+				data: encodeBase64(VSBuffer.wrap(bytes)),
+				contentType: isAttachableVideoMimeType(variable.mimeType) ? variable.mimeType as string : 'video/mp4',
+			};
+		}
+		const reference = variable.references?.find(r => URI.isUri(r.reference))?.reference;
+		return URI.isUri(reference) ? resourceAttachment(reference, variable.name, 'video', resourceUris) : undefined;
 	}
 	return undefined;
 }
