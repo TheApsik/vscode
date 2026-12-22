@@ -201,5 +201,23 @@ suite('ChatRepetitionMonitor', () => {
 			assert.ok(!(span!.textContent ?? '').startsWith(prefix), 'highlight must not start at the prefix');
 			monitor.dispose();
 		});
+
+		test('highlight survives a full re-render of the root', () => {
+			// On Stop the content part is rebuilt from scratch (new DOM, and for
+			// the markdown part a new monitor over the completed response); the
+			// rebuilt DOM must be highlighted again, not left plain.
+			const root = document.createElement('div');
+			const text = repeat('abcdefghij ', 40);
+			root.textContent = text;
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.reapply();
+			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
+
+			root.textContent = text;
+			monitor.reapply();
+			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1);
+			assert.strictEqual(root.textContent, text);
+			monitor.dispose();
+		});
 	});
 });

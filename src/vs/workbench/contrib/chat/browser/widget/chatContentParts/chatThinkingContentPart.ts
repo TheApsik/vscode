@@ -1289,13 +1289,18 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 
 	/**
 	 * Re-runs repetition detection on the rendered thinking text. The monitor
-	 * is created lazily, only for actively streaming responses with the
-	 * experimental setting enabled, mirroring the markdown part. `rawText` is
-	 * the unrendered text of the current monitor root, fed to the monitor so
-	 * detection matches the model-level detector (which runs on raw text).
+	 * is created lazily with the experimental setting enabled, mirroring the
+	 * markdown part. `rawText` is the unrendered text of the current monitor
+	 * root, fed to the monitor so detection matches the model-level detector
+	 * (which runs on raw text).
+	 *
+	 * Completion does not stop detection: a part created or re-rendered after
+	 * Stop (isComplete) must keep its highlight. Only the warning
+	 * notification is streaming-only, gated on the length callback below and
+	 * cleared by the model-level detector when the response completes.
 	 */
 	private reapplyRepetitionMonitor(rawText?: string): void {
-		if (!isResponseVM(this.context.element) || this.context.element.isComplete) {
+		if (!isResponseVM(this.context.element)) {
 			return;
 		}
 		if (!this.configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorEnabled)) {
@@ -1309,7 +1314,11 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 			const minLength = this.configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
 			const monitor = new ChatRepetitionMonitor(root, minLength);
 			this._repetitionMonitor = this._register(monitor);
-			this._register(monitor.onDidChangeDetection(length => this.repetitionWarningService.setLength(monitor, length, this.context.element.sessionResource)));
+			this._register(monitor.onDidChangeDetection(length => {
+				if (!this.context.element.isComplete) {
+					this.repetitionWarningService.setLength(monitor, length, this.context.element.sessionResource);
+				}
+			}));
 		}
 		this._repetitionMonitor.setRoot(root);
 		if (rawText) {
@@ -2408,7 +2417,9 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		}
 
 		// If expanded or has been expanded once, render immediately
-		if (this.isExpanded() || this.hasExpandedOnce || (this.fixedScrollingMode && !this.streamingCompleted)) {
+		const renderImmediately = this.isExpanded() || this.hasExpandedOnce || (this.fixedScrollingMode && !this.streamingCompleted);
+		console.log(`[ChatRender] ChatThinkingContentPart.appendItem: toolInvocationId=${toolInvocationId ?? 'none'}, kind=${toolInvocationOrMarkdown?.kind ?? 'other'}, isExpanded=${this.isExpanded()}, hasExpandedOnce=${this.hasExpandedOnce}, fixedScrollingMode=${this.fixedScrollingMode}, streamingCompleted=${this.streamingCompleted}, renderImmediately=${renderImmediately}, lazyItems=${this.lazyItems.length}`);
+		if (renderImmediately) {
 			const result = factory();
 			this.appendItemToDOM(result.domNode, toolInvocationId, toolInvocationOrMarkdown, originalParent, result.isVisible);
 			if (result.disposable) {
@@ -2983,6 +2994,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 	}
 
 	private materializeLazyItem(item: ILazyItem): void {
+		console.log(`[ChatRender] ChatThinkingContentPart.materializeLazyItem: kind=${item.kind}, toolInvocationId=${item.kind === 'tool' ? item.toolInvocationId ?? 'none' : 'n/a'}, lazyHasValue=${item.kind === 'tool' ? item.lazy.hasValue : 'n/a'}`);
 		if (item.kind === 'thinking') {
 			// Materialize thinking container
 			this.appendReasoningContainer(item.textContainer);
