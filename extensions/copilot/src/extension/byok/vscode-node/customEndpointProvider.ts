@@ -98,8 +98,12 @@ export class CustomEndpointBYOKModelProvider extends AbstractOpenAICompatibleLMP
 		const models: OpenAICompatibleLanguageModelChatInformation<CustomEndpointModelProviderConfig>[] = [];
 		if (Array.isArray(configuration?.models)) {
 			for (const modelConfig of configuration.models) {
+				// [VIDEO-DEBUG] Raw model config from chatLanguageModels.json.
+				console.log(`[VIDEO-DEBUG] CustomEndpointBYOKModelProvider.getAllModels name=${modelConfig.name} id='${modelConfig.id}' video=${modelConfig.video} vision=${modelConfig.vision} url=${modelConfig.url}`);
+				const info = byokKnownModelToAPIInfoWithEffort(this._name, modelConfig.id, modelConfig);
+				console.log(`[VIDEO-DEBUG] byokKnownModelToAPIInfoWithEffort capabilities=${JSON.stringify(info.capabilities)}`);
 				models.push({
-					...byokKnownModelToAPIInfoWithEffort(this._name, modelConfig.id, modelConfig),
+					...info,
 					url: modelConfig.url
 				});
 			}
@@ -109,6 +113,8 @@ export class CustomEndpointBYOKModelProvider extends AbstractOpenAICompatibleLMP
 
 	protected override async createOpenAIEndPoint(model: OpenAICompatibleLanguageModelChatInformation<CustomEndpointModelProviderConfig>): Promise<OpenAIEndpoint> {
 		const modelConfiguration = model.configuration?.models?.find(m => m.id === model.id);
+		// [VIDEO-DEBUG] Which model config the endpoint actually resolved (id match?).
+		console.log(`[VIDEO-DEBUG] createOpenAIEndPoint model.id='${model.id}' modelConfiguration=${modelConfiguration ? JSON.stringify({ id: modelConfiguration.id, name: modelConfiguration.name, video: modelConfiguration.video, vision: modelConfiguration.vision, url: modelConfiguration.url }) : 'undefined'} model.capabilities=${JSON.stringify(model.capabilities)}`);
 		const apiTypeOverride = modelConfiguration?.apiType ?? model.configuration?.apiType;
 		const url = resolveCustomEndpointUrl(model.url, apiTypeOverride);
 		const apiType: CustomEndpointApiType = apiTypeOverride ?? inferCustomEndpointApiType(url);
