@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
-import { ChatRepetitionMonitor, findRepeatingTail } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, findRepeatingTail, getFrozenRepetitionRange, clearFrozenRepetitionRange } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
 
 function repeat(unit: string, times: number): string {
 	let out = '';
@@ -235,6 +235,48 @@ suite('ChatRepetitionMonitor', () => {
 			const frozenSpan = root.querySelector('span.chat-repeated-segment');
 			assert.ok(frozenSpan, 'expected the frozen highlight after completion');
 			assert.strictEqual(frozenSpan!.textContent, streamingText);
+			monitor.dispose();
+		});
+
+		test('a new monitor for the same response+part re-applies the stored range after completion', () => {
+			// The streaming part detects and freezes a range; after Stop the
+			// part is rebuilt (new monitor, isComplete) and must highlight the
+			// stored range without scanning the text.
+			const key = 'response-1:markdown:2';
+			clearFrozenRepetitionRange(key);
+			const text = repeat('abcdefghij ', 40);
+			const streamingRoot = document.createElement('div');
+			streamingRoot.textContent = text;
+			const streamingMonitor = new ChatRepetitionMonitor(streamingRoot);
+			streamingMonitor.setFrozenKey(key);
+			streamingMonitor.reapply();
+			const streamingSpan = streamingRoot.querySelector('span.chat-repeated-segment');
+			assert.ok(streamingSpan, 'expected a highlight while streaming');
+			assert.deepStrictEqual(getFrozenRepetitionRange(key), { start: 0, end: text.length });
+			streamingMonitor.dispose();
+
+			const completedRoot = document.createElement('div');
+			completedRoot.textContent = text;
+			const completedMonitor = new ChatRepetitionMonitor(completedRoot);
+			completedMonitor.setFrozenKey(key);
+			completedMonitor.setStreaming(false);
+			completedMonitor.reapply();
+			const completedSpan = completedRoot.querySelector('span.chat-repeated-segment');
+			assert.ok(completedSpan, 'expected the stored highlight on the rebuilt part');
+			assert.strictEqual(completedSpan!.textContent, streamingSpan!.textContent);
+			completedMonitor.dispose();
+		});
+
+		test('a stored range from another part is not applied', () => {
+			const key = 'response-2:markdown:0';
+			clearFrozenRepetitionRange(key);
+			const root = document.createElement('div');
+			root.textContent = repeat('abcdefghij ', 40);
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.setFrozenKey('response-2:markdown:1');
+			monitor.setStreaming(false);
+			monitor.reapply();
+			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 0);
 			monitor.dispose();
 		});
 

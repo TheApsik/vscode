@@ -26,6 +26,35 @@ interface ITextSegment {
 }
 
 /**
+ * A repetition highlight frozen during generation, keyed by response id +
+ * part identity. Stored session-wide (see {@link frozenRepetitionRanges})
+ * so a content part rebuilt after the response completes — a new DOM and a
+ * new monitor — can re-apply the exact range instead of re-scanning the
+ * stored text.
+ */
+export interface FrozenRepetitionRange {
+	/** Start offset into the rendered text of the part. */
+	readonly start: number;
+	/** End offset into the rendered text of the part. */
+	readonly end: number;
+}
+
+/**
+ * Frozen repetition ranges by `${responseId}:${partKey}`. Lives for the
+ * whole workbench session (not per part instance) and is pruned by the
+ * monitor when its part is disposed.
+ */
+const frozenRepetitionRanges = new Map<string, FrozenRepetitionRange>();
+
+export function getFrozenRepetitionRange(key: string): FrozenRepetitionRange | undefined {
+	return frozenRepetitionRanges.get(key);
+}
+
+export function clearFrozenRepetitionRange(key: string): void {
+	frozenRepetitionRanges.delete(key);
+}
+
+/**
  * Monitors the rendered text of a chat markdown/thinking part for repeated
  * generation (the model looping over the same tokens) and highlights the
  * repeated segments in the DOM. The highlight is a background tint on the
@@ -75,6 +104,10 @@ export class ChatRepetitionMonitor extends Disposable {
 	private _hasFrozenDetection = false;
 	/** Start (rendered-text offset) of the frozen highlight. */
 	private _frozenStart = 0;
+	/** End (rendered-text offset) of the frozen highlight. */
+	private _frozenEnd = 0;
+	/** Session key (`responseId:partKey`) under which the frozen range is stored, when known. */
+	private _frozenKey: string | undefined;
 	// Reassigned in setRoot() to swap the active store when the root changes,
 	// freezing the previous root's highlights in place.
 	// eslint-disable-next-line local/code-no-potentially-unsafe-disposables
@@ -136,6 +169,15 @@ export class ChatRepetitionMonitor extends Disposable {
 	}
 
 	/**
+	 * Sets the session key used to persist the frozen range (`responseId:partKey`).
+	 * When a monitor is created for a completed response, the stored range for
+	 * this key is re-applied on `reapply()` instead of scanning the text.
+	 */
+	setFrozenKey(key: string | undefined): void {
+		this._frozenKey = key;
+	}
+
+	/**
 	 * Runs detection and applies the resulting highlights. Detection runs on
 	 * the raw text when one has been set (via {@link setRawText}), matching
 	 * the model-level detector; otherwise it falls back to the rendered text.
@@ -146,13 +188,18 @@ export class ChatRepetitionMonitor extends Disposable {
 		const { text: renderedText } = this.collectTextAndSegments();
 		if (!this._streaming) {
 			// Completed: never scan the stored text. Re-apply only the
-			// highlight frozen during generation, if any.
-			if (!this._hasFrozenDetection || this._frozenStart >= renderedText.length) {
+			// range frozen during generation — this monitor's own, or the
+			// one stored session-wide for this response+part.
+			const stored = this._frozenKey ? getFrozenRepetitionRange(this._frozenKey) : undefined;
+			const range = this._hasFrozenDetection
+				? { start: this._frozenStart, end: this._frozenEnd }
+				: stored;
+			if (!range || range.start >= renderedText.length || range.end <= range.start) {
 				this.applyHighlights([]);
 				this.reportDetectedLength([]);
 				return [];
 			}
-			const spans: IRepetitionSpan[] = [{ start: this._frozenStart, end: renderedText.length, layer: 1 }];
+			const spans: IRepetitionSpan[] = [{ start: range.start, end: Math.min(range.end, renderedText.length), layer: 1 }];
 			this.applyHighlights(spans);
 			this.reportDetectedLength(spans);
 			return spans;
@@ -161,6 +208,9 @@ export class ChatRepetitionMonitor extends Disposable {
 		const sourceTail = findRepeatingTail(sourceText);
 		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength || sourceTail.count < MIN_REPETITION_COUNT) {
 			this._hasFrozenDetection = false;
+			if (this._frozenKey) {
+				clearFrozenRepetitionRange(this._frozenKey);
+			}
 			this.applyHighlights([]);
 			this.reportDetectedLength([]);
 			return [];
@@ -186,6 +236,10 @@ export class ChatRepetitionMonitor extends Disposable {
 		if (spans.length > 0) {
 			this._hasFrozenDetection = true;
 			this._frozenStart = start;
+			this._frozenEnd = renderedText.length;
+			if (this._frozenKey) {
+				frozenRepetitionRanges.set(this._frozenKey, { start, end: renderedText.length });
+			}
 		}
 		this.applyHighlights(spans);
 		this.reportDetectedLength(spans);
@@ -219,6 +273,13 @@ export class ChatRepetitionMonitor extends Disposable {
 	/** Removes all highlights. */
 	clear(): void {
 		this._highlightDisposables.clear();
+	}
+
+	override dispose(): void {
+		// The stored range belongs to the response+part, not to this DOM
+		// instance, so it must survive disposal and be re-applied by the
+		// next render of the same part (e.g. after Stop rebuilds the DOM).
+		super.dispose();
 	}
 
 	/**

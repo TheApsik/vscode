@@ -1314,6 +1314,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		if (!this._repetitionMonitor) {
 			const minLength = this.configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
 			const monitor = new ChatRepetitionMonitor(root, minLength);
+			monitor.setFrozenKey(`${this.context.element.model.id}:thinking:${this.id ?? this.context.contentIndex}`);
 			this._repetitionMonitor = this._register(monitor);
 			this._register(monitor.onDidChangeDetection(length => {
 				if (!this.context.element.isComplete) {

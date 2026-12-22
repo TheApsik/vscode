@@ -613,6 +613,10 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		const isResponse = isResponseVM(element);
 		if (isResponse && repetitionMonitorEnabled) {
 			const monitor = new ChatRepetitionMonitor(this.domNode, minLength);
+			// Markdown parts have no stable id of their own; identify this
+			// part by its position within the response so the frozen range
+			// survives the rebuild after Stop.
+			monitor.setFrozenKey(`${element.model.id}:markdown:${context.contentIndex}`);
 			this._repetitionMonitor = this._register(monitor);
 			this._register(monitor.onDidChangeDetection(length => {
 				if (!element.isComplete) {
