@@ -188,8 +188,14 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 		// The local agent host serves these itself, from this window's model sources.
 		const servedModels = this._modelSourceStatusService.locallyServedModels;
 		const models: IByokLmModelInfo[] = [];
+		const debugLoggedIdentifiers = new Set<string>();
 		for (const identifier of this._languageModelsService.getLanguageModelIds()) {
 			const metadata = this._languageModelsService.lookupLanguageModel(identifier);
+			// [VIDEO-DEBUG] Log each distinct model once per listModels call.
+			if (metadata && !debugLoggedIdentifiers.has(identifier)) {
+				debugLoggedIdentifiers.add(identifier);
+				this._logService.info(`[VIDEO-DEBUG] listModels ${identifier} isBYOK=${metadata.isBYOK} targetChatSessionType=${metadata.targetChatSessionType ?? 'undefined'} served=${servedModels.has(identifier)} capabilities=${JSON.stringify(metadata.capabilities ?? null)}`);
+			}
 			// Only genuine renderer BYOK models — exclude agent-host copies, which
 			// carry a `targetChatSessionType` and would otherwise re-enter the bridge.
 			if (metadata?.isBYOK && !metadata.targetChatSessionType && !servedModels.has(identifier)) {
@@ -206,8 +212,6 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 					maxOutputTokens: metadata.maxOutputTokens,
 					supportsVision: !!metadata.capabilities?.vision,
 					supportsVideo: !!metadata.capabilities?.video,
-					// [VIDEO-DEBUG] Which capability flag did the renderer actually report for this BYOK model?
-					...(() => { this._logService.info(`[VIDEO-DEBUG] listModels ${metadata.vendor}/${metadata.id} capabilities=${JSON.stringify(metadata.capabilities ?? null)} supportsVideo=${!!metadata.capabilities?.video}`); return {}; })(),
 					...(supportedReasoningEfforts?.length ? { supportedReasoningEfforts } : {}),
 					...(defaultReasoningEffort !== undefined ? { defaultReasoningEffort } : {}),
 				};

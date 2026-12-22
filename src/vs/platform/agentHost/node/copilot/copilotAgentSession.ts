@@ -8916,10 +8916,8 @@ export class CopilotAgentSession extends Disposable {
 		// sandbox filesystem gate does not withhold user-supplied bytes without affecting normal
 		// sessions (#352803). Selections already inline their text on the `selection` path below.
 		if (!attachment.selection && isSnapshot) {
-			// [VIDEO-DEBUG] Snapshot path: log whether a video snapshot is inlined or degrades to a file reference.
-			if (attachment.displayKind === 'video') {
-				this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] snapshot video ${uri.toString()} displayKind=${attachment.displayKind} meta=${JSON.stringify(readHostSnapshotAttachmentMeta(attachment) ?? null)} withinAttachmentsDir=${await this._isWithinSessionAttachmentDirectory(uri)}`);
-			}
+			// [VIDEO-DEBUG] Snapshot path: _tryInlineHostSnapshot logs the
+			// containment verdict; the caller logs the inline/fallback outcome.
 			const inlineBlob = await this._tryInlineHostSnapshot(attachment, uri, displayName);
 			if (inlineBlob) {
 				if (attachment.displayKind === 'video') {
