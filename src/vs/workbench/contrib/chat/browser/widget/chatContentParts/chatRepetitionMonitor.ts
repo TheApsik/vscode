@@ -199,7 +199,12 @@ export class ChatRepetitionMonitor extends Disposable {
 				this.reportDetectedLength([]);
 				return [];
 			}
-			const spans: IRepetitionSpan[] = [{ start: range.start, end: Math.min(range.end, renderedText.length), layer: 1 }];
+			// The repetition tail runs to the end of the text by definition,
+			// and the final chunk may only be rendered together with
+			// isComplete (so no streaming detection ever saw it). Always
+			// extend the frozen range to the current end instead of using
+			// the stale absolute end captured during streaming.
+			const spans: IRepetitionSpan[] = [{ start: range.start, end: renderedText.length, layer: 1 }];
 			this.applyHighlights(spans);
 			this.reportDetectedLength(spans);
 			return spans;

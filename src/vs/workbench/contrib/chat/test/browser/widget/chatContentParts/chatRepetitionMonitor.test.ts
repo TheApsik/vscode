@@ -267,6 +267,35 @@ suite('ChatRepetitionMonitor', () => {
 			completedMonitor.dispose();
 		});
 
+		test('completion re-applies the stored range through the end of the final chunk', () => {
+			// The last repetition may only be rendered together with
+			// isComplete, so no streaming detection saw it. The frozen start
+			// is kept, but the highlight must extend to the new end instead
+			// of stopping at the stale end captured during streaming.
+			const key = 'response-3:markdown:0';
+			clearFrozenRepetitionRange(key);
+			const streamingText = repeat('abcdefghij ', 30);
+			const streamingRoot = document.createElement('div');
+			streamingRoot.textContent = streamingText;
+			const streamingMonitor = new ChatRepetitionMonitor(streamingRoot);
+			streamingMonitor.setFrozenKey(key);
+			streamingMonitor.reapply();
+			assert.deepStrictEqual(getFrozenRepetitionRange(key), { start: 0, end: streamingText.length });
+			streamingMonitor.dispose();
+
+			const completedText = repeat('abcdefghij ', 40);
+			const completedRoot = document.createElement('div');
+			completedRoot.textContent = completedText;
+			const completedMonitor = new ChatRepetitionMonitor(completedRoot);
+			completedMonitor.setFrozenKey(key);
+			completedMonitor.setStreaming(false);
+			completedMonitor.reapply();
+			const span = completedRoot.querySelector('span.chat-repeated-segment');
+			assert.ok(span, 'expected the stored highlight on the rebuilt part');
+			assert.strictEqual(span!.textContent, completedText, 'highlight must cover the whole final text, including the last repetition');
+			completedMonitor.dispose();
+		});
+
 		test('a stored range from another part is not applied', () => {
 			const key = 'response-2:markdown:0';
 			clearFrozenRepetitionRange(key);
