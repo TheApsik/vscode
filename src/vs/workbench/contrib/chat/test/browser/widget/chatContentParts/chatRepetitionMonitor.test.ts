@@ -219,11 +219,14 @@ suite('ChatRepetitionMonitor', () => {
 
 		test('highlight is frozen on completion and re-applied on re-render', () => {
 			// Detection happened during generation; after Stop the monitor must
-			// keep the frozen highlight (same start offset) on re-renders.
+			// keep the frozen highlight (same start offset) on re-renders, but
+			// report no detection so the warning notification is cleared.
 			const root = document.createElement('div');
 			const text = repeat('abcdefghij ', 40);
 			root.textContent = text;
 			const monitor = new ChatRepetitionMonitor(root);
+			const detected: (number | undefined)[] = [];
+			const subscription = monitor.onDidChangeDetection(length => detected.push(length));
 			monitor.reapply();
 			const streamingSpan = root.querySelector('span.chat-repeated-segment');
 			assert.ok(streamingSpan, 'expected a highlight while streaming');
@@ -235,6 +238,8 @@ suite('ChatRepetitionMonitor', () => {
 			const frozenSpan = root.querySelector('span.chat-repeated-segment');
 			assert.ok(frozenSpan, 'expected the frozen highlight after completion');
 			assert.strictEqual(frozenSpan!.textContent, streamingText);
+			assert.strictEqual(detected[detected.length - 1], undefined, 'completed re-application must report no detection');
+			subscription.dispose();
 			monitor.dispose();
 		});
 
@@ -260,10 +265,14 @@ suite('ChatRepetitionMonitor', () => {
 			const completedMonitor = new ChatRepetitionMonitor(completedRoot);
 			completedMonitor.setFrozenKey(key);
 			completedMonitor.setStreaming(false);
+			const detected: (number | undefined)[] = [];
+			const subscription = completedMonitor.onDidChangeDetection(length => detected.push(length));
 			completedMonitor.reapply();
 			const completedSpan = completedRoot.querySelector('span.chat-repeated-segment');
 			assert.ok(completedSpan, 'expected the stored highlight on the rebuilt part');
 			assert.strictEqual(completedSpan!.textContent, streamingSpan!.textContent);
+			assert.strictEqual(detected[detected.length - 1], undefined, 'rebuilt completed part must not re-register a warning');
+			subscription.dispose();
 			completedMonitor.dispose();
 		});
 

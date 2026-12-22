@@ -206,7 +206,12 @@ export class ChatRepetitionMonitor extends Disposable {
 			// the stale absolute end captured during streaming.
 			const spans: IRepetitionSpan[] = [{ start: range.start, end: renderedText.length, layer: 1 }];
 			this.applyHighlights(spans);
-			this.reportDetectedLength(spans);
+			// Report `undefined` here, not the span length: the content parts
+			// forward `onDidChangeDetection` to the warning service while the
+			// response is incomplete, and the model-level detector only clears
+			// it on the next `response.onDidChange`. A completed part must not
+			// re-register a warning for a repetition that is over.
+			this.reportDetectedLength([]);
 			return spans;
 		}
 		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
