@@ -377,12 +377,24 @@ suite('ChatRepetitionMonitor', () => {
 			monitor.dispose();
 		});
 
-		test('does not detect for a part created after completion', () => {
-			// Detection is a property of the generation, not of the stored
-			// session text: a completed part must stay plain even though its
-			// text is periodic.
+		test('detects periodic text for a part created after completion (no frozen range)', () => {
+			// After a reset there is no frozen range; the completed part must
+			// still highlight the repeating tail instead of staying plain.
 			const root = document.createElement('div');
-			root.textContent = repeat('abcdefghij ', 40);
+			const text = repeat('abcdefghij ', 40);
+			root.textContent = text;
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.setStreaming(false);
+			monitor.reapply();
+			const span = root.querySelector('span.chat-repeated-segment');
+			assert.ok(span, 'expected a highlight for periodic completed text');
+			assert.strictEqual(span!.textContent, text);
+			monitor.dispose();
+		});
+
+		test('does not detect non-periodic text for a part created after completion', () => {
+			const root = document.createElement('div');
+			root.textContent = 'This is a normal response. It discusses several different topics and does not repeat itself in any meaningful way.';
 			const monitor = new ChatRepetitionMonitor(root);
 			monitor.setStreaming(false);
 			monitor.reapply();

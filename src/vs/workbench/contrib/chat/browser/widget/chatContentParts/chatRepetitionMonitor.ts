@@ -293,32 +293,23 @@ export class ChatRepetitionMonitor extends Disposable {
 	private detect(): IRepetitionSpan[] {
 		const { text: renderedText } = this.collectTextAndSegments();
 		if (!this._streaming) {
-			// Completed: never scan the stored text. Re-apply only the
-			// range frozen during generation — this monitor's own, or the
-			// one stored session-wide for this response+part.
+			// Completed: re-apply the range frozen during generation — this
+			// monitor's own, or the one stored session-wide for this
+			// response+part. If no frozen range exists (e.g. the workbench
+			// was reset before the first streaming detection persisted, or
+			// the range was never written), fall back to scanning the
+			// completed text once: the repetition is a property of the text
+			// itself, and a stored periodic suffix is the same evidence the
+			// streaming scan used. This keeps the highlight after a reset
+			// instead of depending entirely on the persisted range.
 			const stored = this._frozenKey ? getFrozenRepetitionRange(this._frozenKey) : undefined;
 			const range = this._hasFrozenDetection
 				? { start: this._frozenStart, end: this._frozenEnd }
 				: stored;
-			if (!range || range.start >= renderedText.length || range.end <= range.start) {
-				this.applyHighlights([]);
-				this.reportDetectedLength([]);
-				return [];
+			if (range && range.start < renderedText.length && range.end > range.start) {
+				return this._applyFrozenRange(range.start, renderedText);
 			}
-			// The repetition tail runs to the end of the text by definition,
-			// and the final chunk may only be rendered together with
-			// isComplete (so no streaming detection ever saw it). Always
-			// extend the frozen range to the current end instead of using
-			// the stale absolute end captured during streaming.
-			const spans: IRepetitionSpan[] = [{ start: range.start, end: renderedText.length, layer: 1 }];
-			this.applyHighlights(spans);
-			// Report `undefined` here, not the span length: the content parts
-			// forward `onDidChangeDetection` to the warning service while the
-			// response is incomplete, and the model-level detector only clears
-			// it on the next `response.onDidChange`. A completed part must not
-			// re-register a warning for a repetition that is over.
-			this.reportDetectedLength([]);
-			return spans;
+			return this._detectCompletedText(renderedText);
 		}
 		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
 		const sourceTail = findRepeatingTail(sourceText);
@@ -366,6 +357,59 @@ export class ChatRepetitionMonitor extends Disposable {
 		}
 		this.applyHighlights(spans);
 		this.reportDetectedLength(spans);
+		return spans;
+	}
+
+	/**
+	 * Applies a frozen range to the current rendered text. The tail runs to
+	 * the end of the text by definition, and the final chunk may only be
+	 * rendered together with `isComplete` (so no streaming detection ever
+	 * saw it), so the range is always extended to the current end instead
+	 * of using the stale absolute end captured during streaming. Reports no
+	 * detection: the content parts forward `onDidChangeDetection` to the
+	 * warning service while the response is incomplete, and a completed
+	 * part must not re-register a warning for a repetition that is over.
+	 */
+	private _applyFrozenRange(start: number, renderedText: string): IRepetitionSpan[] {
+		const spans: IRepetitionSpan[] = [{ start, end: renderedText.length, layer: 1 }];
+		this.applyHighlights(spans);
+		this.reportDetectedLength([]);
+		return spans;
+	}
+
+	/**
+	 * Detects a repetition in the completed text when no frozen range was
+	 * recorded during generation (e.g. the workbench was reset before the
+	 * first streaming detection persisted). Runs the same guards as the
+	 * streaming scan, highlights the repeating tail, and persists the
+	 * range so subsequent renders reuse it. Reports no detection, so a
+	 * completed part never re-registers a warning.
+	 */
+	private _detectCompletedText(renderedText: string): IRepetitionSpan[] {
+		const sourceText = this._rawText && this._rawText.length > 0 ? this._rawText : renderedText;
+		const sourceTail = findRepeatingTail(sourceText);
+		if (!sourceTail || sourceTail.period < MIN_PERIOD_LENGTH || sourceText.length - sourceTail.start < this.minLength || sourceTail.count < MIN_REPETITION_COUNT) {
+			this.applyHighlights([]);
+			this.reportDetectedLength([]);
+			return [];
+		}
+		let start = Math.floor(renderedText.length * (sourceTail.start / sourceText.length));
+		const renderedTail = findRepeatingTail(renderedText);
+		if (renderedTail && renderedTail.period >= MIN_PERIOD_LENGTH && renderedTail.count >= MIN_REPETITION_COUNT) {
+			start = renderedTail.start;
+		}
+		if (start < 0) {
+			start = 0;
+		}
+		if (start >= renderedText.length) {
+			start = renderedText.length;
+		}
+		const spans: IRepetitionSpan[] = start < renderedText.length ? [{ start, end: renderedText.length, layer: 1 }] : [];
+		if (spans.length > 0 && this._frozenKey) {
+			setFrozenRepetitionRange(this._frozenKey, { start, end: renderedText.length });
+		}
+		this.applyHighlights(spans);
+		this.reportDetectedLength([]);
 		return spans;
 	}
 
