@@ -193,7 +193,7 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 		super();
 		this._register(this._repetitionWarningService.onDidChange(() => this._update()));
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration(ChatConfiguration.RepetitionMonitorWarningThreshold) || e.affectsConfiguration(ChatConfiguration.RepetitionMonitorAutoRecovery)) {
+			if (e.affectsConfiguration(ChatConfiguration.RepetitionMonitorWarningThreshold) || e.affectsConfiguration(ChatConfiguration.RepetitionMonitorTextAutoRecovery) || e.affectsConfiguration(ChatConfiguration.RepetitionMonitorToolAutoRecovery)) {
 				this._update();
 			}
 		}));
@@ -217,12 +217,16 @@ export class ChatRepetitionWarningNotificationContribution extends Disposable im
 		const textThreshold = this._configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold) ?? 300;
 		const threshold = maxDetected?.repetitionType === 'tool' ? toolRepetitionThreshold : textThreshold;
 		if (maxDetected !== undefined && maxDetected.length >= threshold) {
-			// When auto-recovery is enabled, break the loop automatically: stop the
-			// request and send a short nudge, the same as the "Try to recovery"
-			// action. The session is marked so the same detection does not trigger
-			// another recovery while it is still active; the mark clears when the
-			// detection clears (response completed or a new request started).
-			if (this._configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorAutoRecovery)
+			// When auto-recovery is enabled for this kind of loop (text/context or
+			// tool), break the loop automatically: stop the request and send a
+			// short nudge, the same as the "Try to recovery" action. The session is
+			// marked so the same detection does not trigger another recovery while
+			// it is still active; the mark clears when the detection clears
+			// (response completed or a new request started).
+			const autoRecoveryEnabled = maxDetected.repetitionType === 'tool'
+				? this._configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorToolAutoRecovery)
+				: this._configurationService.getValue<boolean>(ChatConfiguration.RepetitionMonitorTextAutoRecovery);
+			if (autoRecoveryEnabled
 				&& !this._repetitionWarningService.isAutoRecovered(maxDetected.sessionResource)) {
 				this._repetitionWarningService.markAutoRecovered(maxDetected.sessionResource);
 				const target = maxDetected.parentSessionResource ?? maxDetected.sessionResource;

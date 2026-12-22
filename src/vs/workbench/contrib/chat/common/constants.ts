@@ -225,7 +225,8 @@ export enum ChatConfiguration {
 	RepetitionMonitorWarningThreshold = 'chat.experimental.repetitionMonitor.warningThreshold',
 	RepetitionMonitorToolRepetitionWindow = 'chat.experimental.repetitionMonitor.toolRepetitionWindow',
 	RepetitionMonitorToolRepetitionThreshold = 'chat.experimental.repetitionMonitor.toolRepetitionThreshold',
-	RepetitionMonitorAutoRecovery = 'chat.experimental.repetitionMonitor.autoRecovery',
+	RepetitionMonitorTextAutoRecovery = 'chat.experimental.repetitionMonitor.textAutoRecovery',
+	RepetitionMonitorToolAutoRecovery = 'chat.experimental.repetitionMonitor.toolAutoRecovery',
 	ExperimentalStickyScrollEnabled = 'chat.experimental.stickyScroll.enabled',
 	RichLinks = 'chat.experimental.richLinks.enabled',
 

@@ -96,9 +96,10 @@
 	flex-shrink: 0;
 }
 
-/* The auto-recovery toggle sits at the end of the picker section, after the
- * configuration readout. It is a plain icon button, so it carries the same
- * chrome as the split's other buttons. */
+/* The auto-recovery toggles sit at the end of the picker section, after the
+ * configuration readout. There is one for context (repeated text) loops and
+ * one for tool-call loops; each is a plain icon + label button, so it carries
+ * the same chrome as the split's other buttons. */
 .chat-input-picker-item .action-label.model-picker-split .model-picker-auto-recovery {
 	display: flex;
 	align-items: center;

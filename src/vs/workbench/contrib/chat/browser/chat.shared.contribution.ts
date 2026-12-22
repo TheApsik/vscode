@@ -721,9 +721,15 @@ configurationRegistry.registerConfiguration({
 			default: 3,
 			tags: ['experimental'],
 		},
-		[ChatConfiguration.RepetitionMonitorAutoRecovery]: {
+		[ChatConfiguration.RepetitionMonitorTextAutoRecovery]: {
 			type: 'boolean',
-			description: nls.localize('chat.experimental.repetitionMonitor.autoRecovery', "When a streaming response is detected to be repeating itself, automatically stop the request and send a short nudge to break the loop, instead of only showing a warning with Stop / Try-to-recovery actions."),
+			description: nls.localize('chat.experimental.repetitionMonitor.textAutoRecovery', "When a streaming response is detected to be repeating itself (a context loop), automatically stop the request and send a short nudge to break the loop, instead of only showing a warning with Stop / Try-to-recovery actions."),
+			default: false,
+			tags: ['experimental'],
+		},
+		[ChatConfiguration.RepetitionMonitorToolAutoRecovery]: {
+			type: 'boolean',
+			description: nls.localize('chat.experimental.repetitionMonitor.toolAutoRecovery', "When repeated tool calls with identical parameters are detected (a tool loop), automatically stop the request and send a short nudge to break the loop, instead of only showing a warning with Stop / Try-to-recovery actions."),
 			default: false,
 			tags: ['experimental'],
 		},
