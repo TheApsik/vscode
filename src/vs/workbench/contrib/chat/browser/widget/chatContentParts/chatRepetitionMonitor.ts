@@ -224,6 +224,9 @@ export class ChatRepetitionMonitor extends Disposable {
 	private _frameSpans: IRepetitionSpan[] = [];
 	/** Whether a frame was drawn (used to avoid redundant redraws). */
 	private _frameVisible = false;
+	private readonly _resizeObserver: dom.DisposableResizeObserver;
+	/** Unobserves the previous root when `setRoot` switches containers. */
+	private _observedRootDisposable: IDisposable | undefined;
 
 	private readonly _onDidChangeDetection = this._register(new Emitter<number | undefined>());
 	/**
@@ -247,12 +250,12 @@ export class ChatRepetitionMonitor extends Disposable {
 		// frame is positioned absolutely over the root, so it must not
 		// trigger a layout loop itself: it has pointer-events: none and
 		// no size of its own beyond the root's box.
-		const observer = this._register(new dom.DisposableResizeObserver('ChatRepetitionMonitor.frame', () => {
+		this._resizeObserver = this._register(new dom.DisposableResizeObserver('ChatRepetitionMonitor.frame', () => {
 			if (this._frameVisible) {
 				this._drawFrame();
 			}
 		}, dom.getWindow(root), { resizeObserverCtor: options?.resizeObserverCtor }));
-		observer.observe(root);
+		this._observedRootDisposable = this._resizeObserver.observe(root);
 	}
 
 	/**
@@ -265,7 +268,12 @@ export class ChatRepetitionMonitor extends Disposable {
 			return;
 		}
 		this._removeFrame();
+		this._observedRootDisposable?.dispose();
 		this.root = root;
+		// The observer was bound to the previous root in the constructor;
+		// without re-observing, resizes of the new root never redraw the
+		// frame and a stale frame (if any) stays misaligned.
+		this._observedRootDisposable = this._resizeObserver.observe(root);
 	}
 
 	/**
@@ -554,6 +562,12 @@ export class ChatRepetitionMonitor extends Disposable {
 		if (spans.length === 0 || !this.root.isConnected) {
 			this._removeFrame();
 			return;
+		}
+		// The overlay must anchor to the root; ensure it even when the root
+		// is a container whose stylesheet does not set `position: relative`
+		// (e.g. thinking summary rows).
+		if (this.root.style.position !== 'relative') {
+			this.root.style.position = 'relative';
 		}
 		const { segments, totalLength } = this.collectTextAndSegments();
 		const rects: DOMRect[] = [];

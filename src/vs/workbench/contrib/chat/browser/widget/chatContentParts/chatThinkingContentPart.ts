@@ -1286,7 +1286,15 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 	 */
 	private getRepetitionMonitorRoot(): HTMLElement | undefined {
 		const lastRow = this.summaryRowItems[this.summaryRowItems.length - 1];
-		return lastRow ?? (this.textContainer || undefined);
+		if (lastRow) {
+			// Summary rows are created via `$('.chat-thinking-item.markdown-content')`,
+			// which carries `position: relative` in the part CSS only when
+			// nested under the thinking item selector; ensure the row itself
+			// is the positioning context for the monitor's SVG frame.
+			lastRow.style.position = 'relative';
+			return lastRow;
+		}
+		return this.textContainer || undefined;
 	}
 
 	/**
