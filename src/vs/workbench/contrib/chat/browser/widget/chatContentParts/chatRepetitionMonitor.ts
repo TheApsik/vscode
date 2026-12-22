@@ -224,6 +224,9 @@ export class ChatRepetitionMonitor extends Disposable {
 	private _frameSpans: IRepetitionSpan[] = [];
 	/** Whether a frame was drawn (used to avoid redundant redraws). */
 	private _frameVisible = false;
+	private _drawScheduled = false;
+	private _drawScheduledDisposable: IDisposable | undefined;
+	private _mutationObserver: MutationObserver | undefined;
 	private readonly _resizeObserver: dom.DisposableResizeObserver;
 	/** Unobserves the previous root when `setRoot` switches containers. */
 	private _observedRootDisposable: IDisposable | undefined;
@@ -268,6 +271,8 @@ export class ChatRepetitionMonitor extends Disposable {
 			return;
 		}
 		this._removeFrame();
+		this._mutationObserver?.disconnect();
+		this._mutationObserver = undefined;
 		this._observedRootDisposable?.dispose();
 		this.root = root;
 		// The observer was bound to the previous root in the constructor;
@@ -546,7 +551,7 @@ export class ChatRepetitionMonitor extends Disposable {
 		if (spans.length === 0) {
 			return;
 		}
-		this._drawFrame();
+		this._scheduleDrawFrame();
 	}
 
 	/**
@@ -594,6 +599,13 @@ export class ChatRepetitionMonitor extends Disposable {
 			}
 		}
 		if (rects.length === 0) {
+			// The root's text may not be laid out yet (e.g. a reused row
+			// element attached in the same task). Retry on the next frame
+			// instead of dropping the frame; the MutationObserver below
+			// also redraws once the DOM settles.
+			if (!this._drawScheduled) {
+				this._scheduleDrawFrame();
+			}
 			this._removeFrame();
 			return;
 		}
@@ -630,13 +642,62 @@ export class ChatRepetitionMonitor extends Disposable {
 		this._framePath?.setAttribute('d', d);
 		this._framePath?.style.setProperty('--repetition-layer', String(spans[0].layer));
 		this._frameVisible = true;
+		this._watchRootForChanges();
+	}
+
+	/**
+	 * Observes the root for child-list / character-data changes and redraws
+	 * the frame when they settle. Thinking rows are re-rendered with a
+	 * reused element while streaming, so the DOM under the frame changes
+	 * without a new `reapply()` call; a `ResizeObserver` alone does not
+	 * fire when the content grows within the same box. Watching mutations
+	 * keeps the frame aligned with the text.
+	 */
+	private _watchRootForChanges(): void {
+		if (this._mutationObserver) {
+			return;
+		}
+		this._mutationObserver = new MutationObserver(() => {
+			if (this._frameSpans.length > 0) {
+				this._scheduleDrawFrame();
+			}
+		});
+		this._mutationObserver.observe(this.root, { childList: true, characterData: true, subtree: true });
 	}
 
 	private _removeFrame(): void {
+		this._mutationObserver?.disconnect();
+		this._mutationObserver = undefined;
+		this._drawScheduledDisposable?.dispose();
+		this._drawScheduledDisposable = undefined;
+		this._drawScheduled = false;
 		this._frame?.remove();
 		this._frame = undefined;
 		this._framePath = undefined;
 		this._frameVisible = false;
+	}
+
+	/**
+	 * Schedules a frame redraw for the next animation frame. The DOM may
+	 * still be settling when `reapply()` runs (e.g. a row re-rendered with
+	 * a reused element whose layout has not been flushed yet), and a
+	 * synchronous `getClientRects()` can return zero rects for a freshly
+	 * attached node. Deferring until the next frame guarantees a settled
+	 * layout, and the ResizeObserver / MutationObserver below catch any
+	 * later reflow.
+	 */
+	private _scheduleDrawFrame(): void {
+		this._drawScheduled = true;
+		if (this._drawScheduledDisposable) {
+			return;
+		}
+		this._drawScheduledDisposable = dom.scheduleAtNextAnimationFrame(dom.getWindow(this.root), () => {
+			this._drawScheduledDisposable = undefined;
+			this._drawScheduled = false;
+			if (this._frameSpans.length > 0) {
+				this._drawFrame();
+			}
+		});
 	}
 }
 
