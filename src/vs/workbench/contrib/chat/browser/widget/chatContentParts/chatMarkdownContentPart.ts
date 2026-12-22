@@ -41,6 +41,7 @@ import { IHoverService } from '../../../../../../platform/hover/browser/hover.js
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../../../platform/label/common/label.js';
 import { IMarkdownRenderer } from '../../../../../../platform/markdown/browser/markdownRenderer.js';
+import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { fillEditorsDragData } from '../../../../../browser/dnd.js';
 import { IEditorService, SIDE_GROUP } from '../../../../../services/editor/common/editorService.js';
@@ -66,7 +67,7 @@ import { allowedChatMarkdownHtmlTags } from '../chatContentMarkdownRenderer.js';
 import { IMarkdownDiffBlockData, MarkdownDiffBlockPart, parseUnifiedDiff } from './chatDiffBlockPart.js';
 import { ChatEditingActionContext } from '../../chatEditing/chatEditingActions.js';
 import { ChatInlineAttachmentRenderer, ChatMarkdownDecorationsRenderer } from './chatMarkdownDecorationsRenderer.js';
-import { ChatRepetitionMonitor } from './chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, installFrozenRepetitionStorage } from './chatRepetitionMonitor.js';
 import { IChatRepetitionWarningService } from '../../chatRepetitionWarningService.js';
 import { CodeBlockPart, ICodeBlockData, ICodeBlockRenderOptions } from './codeBlockPart.js';
 import './media/chatCodeBlockPill.css';
@@ -180,6 +181,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		@IChatImageCarouselService private readonly chatImageCarouselService: IChatImageCarouselService,
 		@IOpenerService private readonly openerService: IOpenerService,
 		@IChatRepetitionWarningService private readonly repetitionWarningService: IChatRepetitionWarningService,
+		@IStorageService private readonly storageService: IStorageService,
 	) {
 		super();
 
@@ -612,6 +614,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 		const minLength = configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
 		const isResponse = isResponseVM(element);
 		if (isResponse && repetitionMonitorEnabled) {
+			installFrozenRepetitionStorage(this.storageService);
 			const monitor = new ChatRepetitionMonitor(this.domNode, minLength);
 			// Markdown parts have no stable id of their own; identify this
 			// part by its position within the response so the frozen range

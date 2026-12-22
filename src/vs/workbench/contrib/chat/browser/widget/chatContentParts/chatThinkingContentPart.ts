@@ -11,7 +11,7 @@ import { ScrollbarVisibility } from '../../../../../../base/common/scrollable.js
 import { IChatExternalEdit, IChatMarkdownContent, IChatTerminalToolInvocationData, IChatThinkingPart, IChatToolInvocation, IChatToolInvocationSerialized } from '../../../common/chatService/chatService.js';
 import { IChatContentPart, IChatContentPartDiffData, IChatContentPartDiffSource, IChatContentPartRenderContext } from './chatContentParts.js';
 import { aggregateChatEditDiffs, ChatEditStatsButton } from './chatEditStatsButton.js';
-import { ChatRepetitionMonitor } from './chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, installFrozenRepetitionStorage } from './chatRepetitionMonitor.js';
 import { IChatRepetitionWarningService } from '../../chatRepetitionWarningService.js';
 import { IChatRendererContent, isResponseVM } from '../../../common/model/chatViewModel.js';
 import { ChatConfiguration, ChatProgressVerbosity, ThinkingDisplayMode } from '../../../common/constants.js';
@@ -25,6 +25,7 @@ import { deepClone, equals } from '../../../../../../base/common/objects.js';
 import { IRenderedMarkdown, renderAsPlaintext } from '../../../../../../base/browser/markdownRenderer.js';
 import { marked, type Token, type Tokens, type TokensList } from '../../../../../../base/common/marked/marked.js';
 import { IMarkdownRenderer } from '../../../../../../platform/markdown/browser/markdownRenderer.js';
+import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { extractCodeblockUrisFromText, extractEditCodeblockUrisFromText } from '../../../common/widget/annotations.js';
 import { basename } from '../../../../../../base/common/resources.js';
 import { ChatThinkingStyleContentPart, createThinkingIcon, setThinkingIcon } from './chatThinkingStyleContentPart.js';
@@ -567,6 +568,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
 		@IChatRepetitionWarningService private readonly repetitionWarningService: IChatRepetitionWarningService,
+		@IStorageService private readonly storageService: IStorageService,
 	) {
 		const initialText = extractTextFromPart(content);
 		const containsReasoning = initialText.trim().length > 0;
@@ -1313,6 +1315,7 @@ export class ChatThinkingContentPart extends ChatThinkingStyleContentPart implem
 		}
 		if (!this._repetitionMonitor) {
 			const minLength = this.configurationService.getValue<number>(ChatConfiguration.RepetitionMonitorWarningThreshold);
+			installFrozenRepetitionStorage(this.storageService);
 			const monitor = new ChatRepetitionMonitor(root, minLength);
 			monitor.setFrozenKey(`${this.context.element.model.id}:thinking:${this.id ?? this.context.contentIndex}`);
 			this._repetitionMonitor = this._register(monitor);

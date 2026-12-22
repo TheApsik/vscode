@@ -6,6 +6,7 @@
 import * as dom from '../../../../../../base/browser/dom.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 
 /**
  * A span of rendered text that was detected as a repeated segment. Offsets are
@@ -40,18 +41,94 @@ export interface FrozenRepetitionRange {
 }
 
 /**
- * Frozen repetition ranges by `${responseId}:${partKey}`. Lives for the
- * whole workbench session (not per part instance) and is pruned by the
- * monitor when its part is disposed.
+ * Frozen repetition ranges by `${responseId}:${partKey}`. Kept in memory
+ * for fast re-applies and mirrored to the storage service (see
+ * `setFrozenStorage`) so the highlight survives a workbench restart:
+ * after a reset, parts are rebuilt as completed and never re-run
+ * streaming detection, so the persisted range is the only record of
+ * where the repetition was.
  */
 const frozenRepetitionRanges = new Map<string, FrozenRepetitionRange>();
 
+/**
+ * Persistence backend for {@link frozenRepetitionRanges}, supplied by the
+ * content parts (which have access to the storage service). When unset,
+ * ranges live only in memory. Stored as one JSON object keyed by the
+ * frozen key, so a single write covers every frozen range.
+ */
+interface IFrozenRangeStorage {
+	read(): Record<string, FrozenRepetitionRange>;
+	write(ranges: Record<string, FrozenRepetitionRange>): void;
+}
+let frozenRangeStorage: IFrozenRangeStorage | undefined;
+
+export function setFrozenRangeStorage(storage: IFrozenRangeStorage | undefined): void {
+	frozenRangeStorage = storage;
+}
+
+function loadFrozenRanges(): void {
+	if (!frozenRangeStorage || frozenRepetitionRanges.size > 0) {
+		return;
+	}
+	for (const [key, range] of Object.entries(frozenRangeStorage.read())) {
+		if (typeof range?.start === 'number' && typeof range?.end === 'number' && range.end > range.start) {
+			frozenRepetitionRanges.set(key, range);
+		}
+	}
+}
+
+function persistFrozenRanges(): void {
+	if (!frozenRangeStorage) {
+		return;
+	}
+	const data: Record<string, FrozenRepetitionRange> = Object.create(null);
+	for (const [key, range] of frozenRepetitionRanges) {
+		data[key] = range;
+	}
+	frozenRangeStorage.write(data);
+}
+
 export function getFrozenRepetitionRange(key: string): FrozenRepetitionRange | undefined {
+	loadFrozenRanges();
 	return frozenRepetitionRanges.get(key);
+}
+
+export function setFrozenRepetitionRange(key: string, range: FrozenRepetitionRange): void {
+	frozenRepetitionRanges.set(key, range);
+	persistFrozenRanges();
 }
 
 export function clearFrozenRepetitionRange(key: string): void {
 	frozenRepetitionRanges.delete(key);
+	persistFrozenRanges();
+}
+
+/** Storage key for the persisted frozen repetition ranges. */
+const FROZEN_RANGES_STORAGE_KEY = 'chat/repetitionMonitor.frozenRanges';
+
+/**
+ * Installs the storage backend for {@link frozenRepetitionRanges} from the
+ * storage service. Idempotent: repeated calls (one per content part) are
+ * no-ops. Persistence is application-scoped and machine-targeted so it
+ * survives window restarts and is not synced, matching other ephemeral
+ * per-machine chat UI state.
+ */
+export function installFrozenRepetitionStorage(storageService: Pick<IStorageService, 'get' | 'store'>): void {
+	if (frozenRangeStorage) {
+		return;
+	}
+	frozenRangeStorage = {
+		read: () => {
+			try {
+				return JSON.parse(storageService.get(FROZEN_RANGES_STORAGE_KEY, StorageScope.APPLICATION, '{}')) as Record<string, FrozenRepetitionRange>;
+			} catch {
+				return {};
+			}
+		},
+		write: ranges => {
+			storageService.store(FROZEN_RANGES_STORAGE_KEY, JSON.stringify(ranges), StorageScope.APPLICATION, StorageTarget.MACHINE);
+		},
+	};
 }
 
 /**
@@ -248,7 +325,7 @@ export class ChatRepetitionMonitor extends Disposable {
 			this._frozenStart = start;
 			this._frozenEnd = renderedText.length;
 			if (this._frozenKey) {
-				frozenRepetitionRanges.set(this._frozenKey, { start, end: renderedText.length });
+				setFrozenRepetitionRange(this._frozenKey, { start, end: renderedText.length });
 			}
 		}
 		this.applyHighlights(spans);

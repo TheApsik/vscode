@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
-import { ChatRepetitionMonitor, findRepeatingTail, getFrozenRepetitionRange, clearFrozenRepetitionRange } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
+import { ChatRepetitionMonitor, findRepeatingTail, getFrozenRepetitionRange, clearFrozenRepetitionRange, setFrozenRepetitionRange, installFrozenRepetitionStorage } from '../../../../browser/widget/chatContentParts/chatRepetitionMonitor.js';
 
 function repeat(unit: string, times: number): string {
 	let out = '';
@@ -303,6 +303,34 @@ suite('ChatRepetitionMonitor', () => {
 			assert.ok(span, 'expected the stored highlight on the rebuilt part');
 			assert.strictEqual(span!.textContent, completedText, 'highlight must cover the whole final text, including the last repetition');
 			completedMonitor.dispose();
+		});
+
+		test('frozen ranges survive a restart via storage persistence', () => {
+			// Simulate a workbench reset: the in-memory map is gone, but the
+			// storage backend still holds the range written during generation.
+			// A completed part must restore it from storage.
+			const key = 'response-4:markdown:0';
+			const persisted: Record<string, unknown> = {};
+			const storage = {
+				get: (_key: string, _scope: unknown, defaultValue?: string) => (persisted[_key] as string | undefined) ?? defaultValue ?? '{}',
+				store: (key: string, value: string) => { persisted[key] = value; },
+			};
+			// Install before any range lookup so the backend is active.
+			installFrozenRepetitionStorage(storage as never);
+			setFrozenRepetitionRange(key, { start: 0, end: 440 });
+			assert.ok(Object.values(persisted).some(value => typeof value === 'string' && value.includes(key)), 'range must be persisted to storage');
+			// Clear only the in-memory copy (storage is left as a reset would
+			// find it), then verify the range is restored from storage.
+			clearFrozenRepetitionRange(key);
+
+			const root = document.createElement('div');
+			root.textContent = repeat('abcdefghij ', 40);
+			const monitor = new ChatRepetitionMonitor(root);
+			monitor.setFrozenKey(key);
+			monitor.setStreaming(false);
+			monitor.reapply();
+			assert.strictEqual(root.querySelectorAll('span.chat-repeated-segment').length, 1, 'highlight must be restored from storage after restart');
+			monitor.dispose();
 		});
 
 		test('a stored range from another part is not applied', () => {
