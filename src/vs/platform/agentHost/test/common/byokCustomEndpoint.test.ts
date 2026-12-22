@@ -147,8 +147,8 @@ suite('resolveCustomEndpointRuntimeEndpoint', () => {
 			// The extension discovers a group's models at its `url` and ignores the URLs in `models`.
 			discoveredGroupWithModels: findCustomEndpointModelSettings({ ...group, url: 'https://discovery.example.test/v1' }, 'gpt-x'),
 		}, {
-			inheritsGroupApiType: { url: 'https://api.example.test/v1', apiType: 'responses', requestHeaders: undefined, streaming: undefined, toolCalling: true, vision: undefined, modelOptions: undefined, thinking: true, adaptiveThinking: undefined, minThinkingBudget: undefined, maxThinkingBudget: undefined, reasoningEffortFormat: 'responses', supportsReasoningEffort: ['low', 'high'] },
-			overridesGroupApiType: { url: 'https://api.example.test/v1', apiType: 'messages', requestHeaders: { 'x-api-key': '${apiKey}' }, streaming: true, toolCalling: undefined, vision: true, modelOptions: { temperature: 0 }, thinking: undefined, adaptiveThinking: true, minThinkingBudget: 1024, maxThinkingBudget: 4096, reasoningEffortFormat: undefined, supportsReasoningEffort: undefined },
+			inheritsGroupApiType: { url: 'https://api.example.test/v1', apiType: 'responses', requestHeaders: undefined, streaming: undefined, toolCalling: true, vision: undefined, video: undefined, modelOptions: undefined, thinking: true, adaptiveThinking: undefined, minThinkingBudget: undefined, maxThinkingBudget: undefined, reasoningEffortFormat: 'responses', supportsReasoningEffort: ['low', 'high'] },
+			overridesGroupApiType: { url: 'https://api.example.test/v1', apiType: 'messages', requestHeaders: { 'x-api-key': '${apiKey}' }, streaming: true, toolCalling: undefined, vision: true, video: undefined, modelOptions: { temperature: 0 }, thinking: undefined, adaptiveThinking: true, minThinkingBudget: 1024, maxThinkingBudget: 4096, reasoningEffortFormat: undefined, supportsReasoningEffort: undefined },
 			withoutUrl: undefined,
 			undeclared: undefined,
 			discoveredGroup: undefined,

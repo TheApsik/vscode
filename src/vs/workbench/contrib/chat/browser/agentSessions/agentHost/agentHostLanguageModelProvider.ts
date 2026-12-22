@@ -256,6 +256,7 @@ export class AgentHostLanguageModelProvider extends Disposable implements ILangu
 						...(byokModelIdentifier !== undefined && { byokModelIdentifier }),
 						capabilities: {
 							vision: m.supportsVision ?? known?.capabilities?.vision ?? false,
+							...(m.supportsVideo !== undefined ? { video: m.supportsVideo } : {}),
 							toolCalling: true,
 							agentMode: true,
 						},

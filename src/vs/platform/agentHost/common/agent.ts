@@ -1787,6 +1787,8 @@ export interface IAgentModelInfo {
 	readonly maxOutputTokens?: number;
 	readonly maxPromptTokens?: number;
 	readonly supportsVision: boolean;
+	/** Whether the model accepts video attachments. Absent when unknown. */
+	readonly supportsVideo?: boolean;
 	readonly configSchema?: ConfigSchema;
 	readonly policyState?: PolicyState;
 	/** The registered model source this model comes from, as its `ModelSource.id`. */

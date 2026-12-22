@@ -5866,6 +5866,7 @@ export class CopilotAgent extends Disposable implements IAgent {
 				maxPromptTokens: m.maxPromptTokens,
 				maxOutputTokens: m.maxOutputTokens,
 				supportsVision: m.supportsVision ?? false,
+				...(m.supportsVideo !== undefined ? { supportsVideo: m.supportsVideo } : {}),
 				...(thinkingLevel ? { configSchema: { type: 'object', properties: { [ThinkingLevelConfigKey]: thinkingLevel } } satisfies ConfigSchema } : {}),
 				...(byokMeta && { _meta: byokMeta }),
 			};
@@ -6044,6 +6045,7 @@ export class CopilotAgent extends Disposable implements IAgent {
 				maxPromptTokens: model.maxInputTokens,
 				maxOutputTokens: model.maxOutputTokens,
 				supportsVision: model.vision ?? false,
+				...(model.video !== undefined ? { supportsVideo: model.video } : {}),
 				...(thinkingLevel ? { configSchema: { type: 'object', properties: { [ThinkingLevelConfigKey]: thinkingLevel } } satisfies ConfigSchema } : {}),
 				modelSourceId,
 				...(byokMeta && { _meta: byokMeta }),

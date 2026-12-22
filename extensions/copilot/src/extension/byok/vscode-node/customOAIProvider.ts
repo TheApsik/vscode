@@ -60,6 +60,8 @@ interface _CustomOAIModelConfig {
 	contextWindow?: number;
 	toolCalling: boolean;
 	vision: boolean;
+	/** Whether the model accepts video attachments (`video_url` / `input_file`). */
+	video?: boolean;
 	thinking?: boolean;
 	streaming?: boolean;
 	editTools?: EndpointEditToolName[];
@@ -144,9 +146,9 @@ export abstract class AbstractCustomOAIBYOKModelProvider extends AbstractOpenAIC
 			contextWindow: modelConfiguration?.contextWindow,
 			toolCalling: !!model.capabilities?.toolCalling || false,
 			vision: !!model.capabilities?.imageInput || false,
-			// The published `LanguageModelChatCapabilities` has no `video` field;
-			// read it off the (augmented) model entry when a host supplies it.
-			video: (model.capabilities as { video?: boolean } | undefined)?.video,
+			// Prefer the group's own `video` setting; fall back to the
+			// (augmented) capabilities field when a host supplies it.
+			video: modelConfiguration?.video ?? (model.capabilities as { video?: boolean } | undefined)?.video,
 			name: model.name,
 			url,
 			thinking: modelConfiguration?.thinking ?? false,

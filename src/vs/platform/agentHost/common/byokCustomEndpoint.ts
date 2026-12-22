@@ -38,6 +38,8 @@ export interface ICustomEndpointModelSettings {
 	readonly toolCalling?: unknown;
 	/** The model's `vision` setting. */
 	readonly vision?: unknown;
+	/** The model's `video` setting. */
+	readonly video?: unknown;
 	/** The model's `modelOptions`, which the extension applies to each request. */
 	readonly modelOptions?: unknown;
 	/** The model's `thinking` setting. */
@@ -108,6 +110,7 @@ export function findCustomEndpointModelSettings(group: { readonly [key: string]:
 		streaming: model.streaming,
 		toolCalling: model.toolCalling,
 		vision: model.vision,
+		video: model.video,
 		modelOptions: model.modelOptions,
 		thinking: model.thinking,
 		adaptiveThinking: model.adaptiveThinking,

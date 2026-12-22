@@ -50,6 +50,8 @@ export type IByokEndpointModel = {
 	readonly toolCalling?: boolean;
 	/** Whether the model accepts images. Absent when unknown. */
 	readonly vision?: boolean;
+	/** Whether the model accepts video. Absent when unknown. */
+	readonly video?: boolean;
 	readonly maxInputTokens?: number;
 	readonly maxOutputTokens?: number;
 	readonly maxContextWindowTokens?: number;
@@ -184,13 +186,13 @@ export function readByokEndpointsDefinition(definition: unknown): IByokEndpoints
 }
 
 function readModel(value: unknown): IByokEndpointModel | undefined {
-	if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'endpoint', 'toolCalling', 'vision', 'maxInputTokens', 'maxOutputTokens', 'maxContextWindowTokens', 'reasoningEfforts', 'defaultReasoningEffort', 'adaptiveThinking', 'aliases'])) {
+	if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'endpoint', 'toolCalling', 'vision', 'video', 'maxInputTokens', 'maxOutputTokens', 'maxContextWindowTokens', 'reasoningEfforts', 'defaultReasoningEffort', 'adaptiveThinking', 'aliases'])) {
 		return undefined;
 	}
-	const { id, name, toolCalling, vision, maxInputTokens, maxOutputTokens, maxContextWindowTokens, reasoningEfforts, defaultReasoningEffort, adaptiveThinking, aliases } = value;
+	const { id, name, toolCalling, vision, video, maxInputTokens, maxOutputTokens, maxContextWindowTokens, reasoningEfforts, defaultReasoningEffort, adaptiveThinking, aliases } = value;
 	const endpoint = readEndpoint(value.endpoint);
 	if (!endpoint || !isString(id) || !isOptional(name, isString) || !isOptional(defaultReasoningEffort, isString)
-		|| !isOptional(toolCalling, isBoolean) || !isOptional(vision, isBoolean)
+		|| !isOptional(toolCalling, isBoolean) || !isOptional(vision, isBoolean) || !isOptional(video, isBoolean)
 		|| !isOptional(adaptiveThinking, isBoolean) || (adaptiveThinking !== undefined && endpoint.type !== 'anthropic')
 		|| !isOptional(maxInputTokens, isTokenCount) || !isOptional(maxOutputTokens, isTokenCount) || !isOptional(maxContextWindowTokens, isTokenCount)
 		|| !isOptional(reasoningEfforts, isReasoningEfforts) || !isOptional(aliases, isAliases)) {
@@ -202,6 +204,7 @@ function readModel(value: unknown): IByokEndpointModel | undefined {
 		endpoint,
 		...(toolCalling !== undefined ? { toolCalling } : {}),
 		...(vision !== undefined ? { vision } : {}),
+		...(video !== undefined ? { video } : {}),
 		...(maxInputTokens !== undefined ? { maxInputTokens } : {}),
 		...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
 		...(maxContextWindowTokens !== undefined ? { maxContextWindowTokens } : {}),

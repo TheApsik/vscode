@@ -142,7 +142,7 @@ interface IByokListedModel {
 }
 
 type IByokVendorModelResolution =
-	| { readonly endpoint: IByokEndpoint; readonly modelId?: string; readonly toolCalling?: unknown; readonly vision?: unknown; readonly adaptiveThinking?: true; readonly bridgeReason?: undefined }
+	| { readonly endpoint: IByokEndpoint; readonly modelId?: string; readonly toolCalling?: unknown; readonly vision?: unknown; readonly video?: unknown; readonly adaptiveThinking?: true; readonly bridgeReason?: undefined }
 	| { readonly endpoint?: undefined; readonly bridgeReason: CustomEndpointBridgeReason | 'notConfigured' };
 
 /**
@@ -210,7 +210,7 @@ function resolveConfiguredModel(group: ILanguageModelsProviderGroup, metadata: I
 		return { bridgeReason: 'notConfigured' };
 	}
 	const resolution = resolveEndpoint(settings);
-	return resolution.endpoint ? { ...resolution, toolCalling: settings.toolCalling, vision: settings.vision } : resolution;
+	return resolution.endpoint ? { ...resolution, toolCalling: settings.toolCalling, vision: settings.vision, video: settings.video } : resolution;
 }
 
 /** Resolves a model the vendor's provider lists itself, at the vendor's fixed endpoint. */
@@ -262,6 +262,7 @@ function toByokEndpointModel(identifier: string, metadata: IByokModelMetadata, r
 		...(typeof resolution.toolCalling === 'boolean' ? { toolCalling: resolution.toolCalling } : {}),
 		// Unknown vision stays unknown rather than becoming `false`.
 		...(typeof resolution.vision === 'boolean' ? { vision: resolution.vision } : {}),
+		...(typeof resolution.video === 'boolean' ? { video: resolution.video } : {}),
 		...(maxInputTokens !== undefined ? { maxInputTokens } : {}),
 		...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
 		...(maxContextWindowTokens !== undefined ? { maxContextWindowTokens } : {}),

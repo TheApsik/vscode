@@ -1049,7 +1049,7 @@ export async function synthesizeByokSessionConfig(
 		...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
 		// Without this the runtime treats the model as text-only and replaces
 		// tool-result images (e.g. from the `view` tool) with a text receipt.
-		...(m.supportsVision !== undefined ? { capabilities: { supports: { vision: m.supportsVision } } } : {}),
+		...(m.supportsVision !== undefined || m.supportsVideo !== undefined ? { capabilities: { supports: { ...(m.supportsVision !== undefined ? { vision: m.supportsVision } : {}), ...(m.supportsVideo !== undefined ? { video: m.supportsVideo } : {}) } } } : {}),
 	}));
 	return { providers, models };
 }
