@@ -718,6 +718,7 @@ export class CopilotLanguageModelWrapper extends Disposable {
 			..._endpoint,
 			modelMaxPromptTokens: tokenLimit
 		}, LanguageModelAccessPrompt, { noSafety: extensionId === this._envService.extensionId, messages: _messages }).render();
+		console.log(`[VIDEO-DEBUG] _provideLanguageModelResponse model=${_endpoint.model} apiType=${_endpoint.apiType} rendered=${messages.length} messages: ${messages.map(m => `${m.role}:${Array.isArray(m.content) ? m.content.map(part => (part as unknown as { type?: string; documentData?: { mediaType?: string; data?: string } }).type === 'Document' ? `Document(${(part as unknown as { documentData?: { mediaType?: string; data?: string } }).documentData?.mediaType},${(part as unknown as { documentData?: { mediaType?: string; data?: string } }).documentData?.data?.length ?? 0} chars)` : String((part as unknown as { type?: string }).type)).join(',') : 'string'}`).join(' | ')}`);
 
 		/* __GDPR__
 			"languagemodelrequest" : {
