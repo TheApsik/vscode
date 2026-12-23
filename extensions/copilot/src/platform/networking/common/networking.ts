@@ -462,7 +462,9 @@ export function createCapiRequestBody(options: ICreateEndpointBodyOptions, model
 		model,
 		// stop: stops,
 	};
-	console.log(`[VIDEO-DEBUG] createCapiRequestBody model=${model} requestId=${options.requestId} videoUrlParts=${JSON.stringify(request.messages).includes('video_url')}`);
+	if (JSON.stringify(request.messages).includes('video_url')) {
+		console.log(`[VIDEO-DEBUG] createCapiRequestBody model=${model} requestId=${options.requestId} videoUrlParts=${JSON.stringify(request.messages).includes('video_url')}`);
+	}
 
 	if (options.postOptions) {
 		Object.assign(request, options.postOptions);

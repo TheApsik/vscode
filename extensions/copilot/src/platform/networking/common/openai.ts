@@ -166,7 +166,9 @@ export function rawMessageToCAPI(message: Raw.ChatMessage[] | Raw.ChatMessage, c
 	}
 
 	const out: CAPIChatMessage = toMode(OutputMode.OpenAI, message);
-	console.log(`[VIDEO-DEBUG] rawMessageToCAPI role=${message.role} contentParts=${Array.isArray(message.content) ? message.content.map(part => part.type === ChatCompletionContentPartKind.Document ? `Document(${part.documentData.mediaType},${part.documentData.data.length} chars)` : String(part.type)).join(',') : 'string'} outContent=${typeof out.content === 'string' ? 'string' : out.content.map(part => part.type).join(',')}`);
+	if (Array.isArray(message.content) && message.content.some(part => part.type === ChatCompletionContentPartKind.Document && (part.documentData.mediaType === 'video/mp4' || part.documentData.mediaType === 'video/webm'))) {
+		console.log(`[VIDEO-DEBUG] rawMessageToCAPI role=${message.role} contentParts=${Array.isArray(message.content) ? message.content.map(part => part.type === ChatCompletionContentPartKind.Document ? `Document(${part.documentData.mediaType},${part.documentData.data.length} chars)` : String(part.type)).join(',') : 'string'} outContent=${typeof out.content === 'string' ? 'string' : out.content.map(part => part.type).join(',')}`);
+	}
 	// prompt-tsx's OpenAI conversion drops `Document` parts (it only knows
 	// PDF-style documents for other APIs). Chat Completions video attachments
 	// arrive as `Document` parts with video/* media types; re-insert them as
