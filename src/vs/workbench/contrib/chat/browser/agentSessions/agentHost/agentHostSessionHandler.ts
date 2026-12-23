@@ -2394,6 +2394,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 				return {};
 			}
 
+			this._logService.info(`[VIDEO-DEBUG] _invokeAgent stage=trustDone requestId=${request.requestId} abandoned=${this._isInvocationAbandoned(cancellationToken)}`);
 			failureStage = 'provisionalSession';
 			// The chat-input picker may have pre-created a provisional session
 			// against this resource (`IAgentHostUntitledProvisionalSessionService.getOrCreate`).
@@ -2412,6 +2413,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 				this._ensureSessionSubscription(sessionKey);
 			}
 
+			this._logService.info(`[VIDEO-DEBUG] _invokeAgent stage=provisionalDone requestId=${request.requestId} abandoned=${this._isInvocationAbandoned(cancellationToken)}`);
 			failureStage = 'sessionState';
 			// The sessions provider may have eagerly created this session at
 			// folder-pick time and is holding the connection-level subscription
@@ -2538,6 +2540,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 				progress(parts);
 			};
 
+			this._logService.info(`[VIDEO-DEBUG] _invokeAgent stage=prepareTurn requestId=${request.requestId} invocationKind=${invocationKind} abandoned=${this._isInvocationAbandoned(cancellationToken)}`);
 			failureStage = 'prepareTurn';
 			const timesFirstResponse = invocationKind === 'newTurn';
 			const completedTurn = await this._handleTurn(resolvedSession, request, measuredProgress, cancellationToken, stage => failureStage = stage,
@@ -2559,6 +2562,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 			};
 		} catch (error) {
 			outcome = isCancellationError(error) ? 'cancelled' : 'error';
+			this._logService.info(`[VIDEO-DEBUG] _invokeAgent FAILED requestId=${request.requestId} failureStage=${failureStage} isCancellation=${isCancellationError(error)} error=${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
 			if (!isCancellationError(error)) {
 				this._reportInvocationFailure(request, failureStage, error);
 			}
