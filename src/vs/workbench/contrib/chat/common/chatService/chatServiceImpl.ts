@@ -1627,6 +1627,7 @@ export class ChatService extends Disposable implements IChatService {
 
 	async sendRequest(sessionResource: URI, request: string, options?: IChatSendRequestOptions): Promise<ChatSendResult> {
 		const { onDidCreateResponse, ...requestOptions } = options ?? {};
+		this.logService.info(`[VIDEO-DEBUG] ChatService.sendRequest session=${sessionResource.toString()} request=${JSON.stringify(request)} userSelectedModelId=${options?.userSelectedModelId ?? '(unset)'} agentIdSilent=${options?.agentIdSilent ?? '(unset)'} queue=${options?.queue ?? '(unset)'} attachedContext=${JSON.stringify((options?.attachedContext ?? []).map(a => ({ kind: a.kind, name: a.name, mimeType: (a as { mimeType?: string }).mimeType, isPasted: (a as { isPasted?: boolean }).isPasted, hasValue: a.value !== undefined, references: a.references?.map(r => URI.isUri(r.reference) ? r.reference.toString() : String(r.reference)) })))} resolvedVariables=${(options?.resolvedVariables ?? []).length}`);
 		const result = await this.sendRequestInternal(sessionResource, request, onDidCreateResponse ? requestOptions : options, true);
 		if (onDidCreateResponse) {
 			const response = result.kind === 'sent' ? result.data.responseCreatedPromise : Promise.resolve(undefined);
@@ -2185,6 +2186,7 @@ export class ChatService extends Disposable implements IChatService {
 					if (instructionEntries.length > 0) {
 						allContext.push(...instructionEntries);
 					}
+					this.logService.info(`[VIDEO-DEBUG] _sendRequestAsync requestId=${thisRequest.id} session=${model.sessionResource.toString()} agent=${initialAgent.id} variableData=${JSON.stringify(allContext.map(v => ({ kind: v.kind, name: v.name, mimeType: (v as { mimeType?: string }).mimeType, isPasted: (v as { isPasted?: boolean }).isPasted, hasValue: v.value !== undefined, references: v.references?.map(r => URI.isUri(r.reference) ? r.reference.toString() : String(r.reference)) })))} resolvedVariables=${(options?.resolvedVariables ?? []).map(v => ({ kind: v.kind, name: v.name }))}`);
 
 					// Store only non-instruction variables on the model.
 					// Automatically-added promptText entries (~33 KB each) are

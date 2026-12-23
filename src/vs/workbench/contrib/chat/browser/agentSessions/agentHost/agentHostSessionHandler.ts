@@ -2374,6 +2374,7 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 		const preparingStatus = new MutableDisposable();
 		let failureStage: AgentHostInvocationFailureStage = 'resolveSession';
 		try {
+			this._logService.info(`[VIDEO-DEBUG] _invokeAgent requestId=${request.requestId} session=${request.sessionResource.toString()} agentId=${request.agentId} message=${JSON.stringify(request.message)} variables=${JSON.stringify(request.variables.variables.map(v => ({ kind: v.kind, name: v.name, mimeType: (v as { mimeType?: string }).mimeType, isPasted: (v as { isPasted?: boolean }).isPasted, hasValue: v.value !== undefined, references: v.references?.map(r => URI.isUri(r.reference) ? r.reference.toString() : String(r.reference)) })))}`);
 			this._logService.info(`[AgentHost] _invokeAgent called for resource: ${request.sessionResource.toString()}`);
 			const invocationChat = this._getChatURIOrDefault(request.sessionResource, this._resolveSessionUri(request.sessionResource));
 			if (!this._isSubagentChat(this._resolveSessionUri(request.sessionResource).toString(), invocationChat)) {
