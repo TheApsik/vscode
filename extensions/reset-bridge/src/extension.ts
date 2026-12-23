@@ -14,8 +14,8 @@
 // Local sessions (`vscode-chat-session://local/<id>`) have NO
 // `openSessionWithPrompt.<type>` command — those per-type commands are only
 // registered for extension-contributed session types, and `local` is a
-// built-in provider. For local sessions the editor must be opened by URI
-// first (ChatEditorInput resolves vscode-chat-session:// URIs), then
+// built-in provider. Local sessions are therefore shown in the Chat view
+// (sidebar) via `workbench.action.chat.openSessionInSidebar`, then
 // `workbench.action.chat.open` submits the prompt to the focused widget.
 // Contributed types (agent-host-*, copilot-cloud-agent, ...) keep the
 // single-call openSessionWithPrompt.<type> path.
@@ -88,10 +88,13 @@ async function dispatch(entry: QueueEntry): Promise<void> {
 	// 'send' and 'failure' both go to the requesting session.
 	const resource = vscode.Uri.parse(target);
 	if (isLocalSessionUri(target)) {
-		// Local sessions: open the session editor by URI first (this makes
-		// it the focused chat widget), then submit the prompt — chat.open
-		// acts on the last focused widget, so the open must settle first.
-		await vscode.commands.executeCommand('_workbench.open', resource.toJSON());
+		// Local sessions: show the session in the Chat view (sidebar) via
+		// openSessionInSidebar (opens by URI with ChatViewPaneTarget), then
+		// submit the prompt — chat.open acts on the last focused widget, so
+		// the open must settle first. (Previously _workbench.open was used,
+		// which opened the session as a separate editor tab/window instead
+		// of in the sidebar.)
+		await vscode.commands.executeCommand('workbench.action.chat.openSessionInSidebar', resource.toJSON());
 		await new Promise(resolve => setTimeout(resolve, 500));
 		await vscode.commands.executeCommand('workbench.action.chat.open', { query: entry.message });
 		return;

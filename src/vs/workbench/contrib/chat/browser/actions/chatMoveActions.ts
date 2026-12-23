@@ -91,6 +91,31 @@ export function registerMoveActions() {
 		}
 	});
 
+	// Programmatic counterpart of the move actions: opens an existing chat
+	// session in the Chat view (sidebar) by URI, rather than in the editor
+	// area. Extensions cannot reach IChatWidgetService / ChatViewPaneTarget
+	// directly, so this is the extension-host-reachable way to show a
+	// specific session in the sidebar. Accepts a URI or UriComponents.
+	// (workbench.action.chat.openSessionWithPrompt.<type> does not exist for
+	// the built-in `local` session type, which is why this is needed.)
+	registerAction2(class OpenChatSessionInSidebarAction extends Action2 {
+		constructor() {
+			super({
+				id: 'workbench.action.chat.openSessionInSidebar',
+				title: localize2('interactiveSession.openSessionInSidebar.label', "Open Chat Session in Side Bar"),
+				category: CHAT_CATEGORY,
+				precondition: ChatContextKeys.enabled,
+				f1: false,
+			});
+		}
+
+		async run(accessor: ServicesAccessor, resourceArg: URI | string): Promise<void> {
+			const widgetService = accessor.get(IChatWidgetService);
+			const resource = resourceArg instanceof URI ? resourceArg : URI.parse(resourceArg);
+			await widgetService.openSession(resource, ChatViewPaneTarget);
+		}
+	});
+
 	function appendOpenChatInViewMenuItem(menuId: MenuId, title: string, icon: ThemeIcon, locationContextKey: ContextKeyExpression) {
 		MenuRegistry.appendMenuItem(menuId, {
 			command: { id: 'workbench.action.chat.openInSidebar', title, icon },
