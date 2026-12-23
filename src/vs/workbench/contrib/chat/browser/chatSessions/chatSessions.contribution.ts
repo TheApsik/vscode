@@ -464,7 +464,21 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 				const customizationHarnessService = accessor.get(ICustomizationHarnessService);
 				const toolsService = accessor.get(ILanguageModelToolsService);
 				const sessionResource = URI.revive(options.resource);
+				// Open (restore) the session in the sidebar FIRST. Restoring a
+				// local session is asynchronous: acquireOrLoadSession can
+				// return undefined when the store read races the restore
+				// (e.g. first drain right after activation), and sendRequest
+				// then throws "Unknown session". The view host's openSession
+				// acquires the model itself, so by the time it resolves the
+				// session is in the model cache and sendRequest succeeds.
+				// The request is addressed to the session resource, so
+				// revealing the widget first cannot redirect it into a
+				// fresh session.
+				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
 				const ref = await chatService.acquireOrLoadSession(sessionResource, ChatAgentLocation.Chat, CancellationToken.None, 'ChatSessionsContribution#sendPromptLocal');
+				if (!ref) {
+					throw new Error(`Failed to load chat session: ${sessionResource.toString()}`);
+				}
 				try {
 					const promptFile = await resolvePromptSlashCommand(options.prompt, sessionResource, customizationHarnessService, toolsService);
 					const attachedContext = promptFile ? [promptFile] : undefined;
@@ -475,14 +489,8 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 						await result.data.responseCompletePromise;
 					}
 				} finally {
-					ref?.dispose();
+					ref.dispose();
 				}
-				// Show the session after sending (not before): openSession
-				// only reveals the widget, it does not send anything, and
-				// revealing first could create a fresh widget before the
-				// request lands. The request is addressed to the session
-				// resource itself, so the session stays the same either way.
-				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
 			}
 		}));
 
