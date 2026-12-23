@@ -51,6 +51,17 @@ async function diagnosticLog(queueDir: string, event: string, fields: Record<str
 	}
 }
 
+/**
+ * Whether this window was launched by the reset supervisor. The supervisor
+ * sets RESET_LAUNCHED_BY=reset_supervisor on run-code-logged.sh, which is
+ * inherited through code.sh -> Electron -> the extension host. A manually
+ * launched window has no such marker, so the bridge must NOT dispatch
+ * queued chat messages there (that was hijacking the user's chat).
+ */
+function wasLaunchedByResetSupervisor(): boolean {
+	return process.env.RESET_LAUNCHED_BY === 'reset_supervisor';
+}
+
 function resolveQueueDir(): string | undefined {
 	const configured = vscode.workspace.getConfiguration('resetBridge').get<string>('queueDir');
 	if (configured) {
@@ -170,6 +181,23 @@ async function drainQueue(queueDir: string): Promise<void> {
 	if (entries.length === 0) {
 		return;
 	}
+	// Gate: only a window launched by the reset supervisor may dispatch
+	// chat messages. Any other window (manually launched, reset failed) is
+	// NOT hijacked: entries are dropped and only the failure case gets a
+	// notification. This must be checked before dispatching, on every
+	// drain, because the marker is a property of this process, not of the
+	// queue.
+	if (!wasLaunchedByResetSupervisor()) {
+		const failures = entries.filter(entry => entry.kind === 'failure');
+		await diagnosticLog(queueDir, 'gate_blocked', { count: entries.length, failures: failures.length });
+		if (failures.length > 0) {
+			void vscode.window.showWarningMessage(
+				'Reset VS Code nie powiódł się (reset_vscode). Wiadomość została zapisana w kolejce; nie została wysłana do czatu, bo to okno nie zostało uruchomione przez narzędzie.'
+			);
+		}
+		await rewriteRemaining(queueFile, []);
+		return;
+	}
 	// Dispatch first, then remove only the entries that succeeded. The old
 	// consume-then-dispatch order dropped entries whose command was not
 	// registered yet (chat contributions activate lazily), silently losing
@@ -198,7 +226,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		return;
 	}
 	const intervalMs = vscode.workspace.getConfiguration('resetBridge').get<number>('pollIntervalMs', 2000);
-	void diagnosticLog(queueDir, 'activated', { queueDir, pollIntervalMs: intervalMs });
+	void diagnosticLog(queueDir, 'activated', { queueDir, pollIntervalMs: intervalMs, launchedByResetSupervisor: wasLaunchedByResetSupervisor() });
 	const timer = setInterval(() => { void drainQueue(queueDir); }, intervalMs);
 	context.subscriptions.push({ dispose: () => clearInterval(timer) });
 	void drainQueue(queueDir);
