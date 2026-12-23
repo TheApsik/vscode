@@ -2343,6 +2343,7 @@ export class ChatService extends Disposable implements IChatService {
 					if (isLocalChatSessionSubjectToManagedPolicy(sessionResource, model.initialLocation) && this.managedPolicy.get()) {
 						throw new ErrorNoTelemetry(managedPolicyRequiresAgentHostMessage());
 					}
+					this.logService.info(`[VIDEO-DEBUG] _sendRequestAsync invoking agent=${agent.id} requestId=${thisRequest.id} variables=${requestProps.variables.variables.map(v => `${v.kind}:${v.name}`).join(',')} agentHasImpl=${!!this.chatAgentService.getAgent(agent.id)}`);
 					const agentResult = await this.chatAgentService.invokeAgent(agent.id, requestProps, progressCallback, history, token);
 					rawResult = agentResult;
 					agentOrCommandFollowups = this.chatAgentService.getFollowups(agent.id, requestProps, agentResult, history, followupsCancelToken);
