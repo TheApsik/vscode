@@ -485,16 +485,27 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 				if (!ref) {
 					throw new Error(`Failed to load chat session: ${sessionResource.toString()}`);
 				}
+				// Capture the session's persisted model BEFORE opening the
+				// sidebar: the widget's model-selection controller re-derives
+				// `selectedModel` from the default/auto model on first bind,
+				// so reading it after openSession can return the fallback
+				// instead of the model the session was created with.
+				const restoredModelId = ref.object.inputModel.state.get()?.selectedModel?.identifier;
 				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
 				try {
 					const promptFile = await resolvePromptSlashCommand(options.prompt, sessionResource, customizationHarnessService, toolsService);
 					const attachedContext = promptFile ? [promptFile] : undefined;
-					// No agentIdSilent: 'local' is a session type, not a chat
-					// agent id, so getAgent('local') misses and the send
-					// falls back to the default agent. The session's own
-					// inputState (mode + selectedModel) is what must be
-					// preserved, exactly as an ordinary follow-up send.
-					const result = await chatService.sendRequest(sessionResource, options.prompt, { attachedContext });
+					// Send exactly like the widget's _acceptInput does: pass
+					// the session's own model explicitly. Without
+					// userSelectedModelId the agent resolves a model on its
+					// own (Auto routing -> e.g. MAI Code 2 Flash) instead of
+					// the model the session was created with (e.g. Muse).
+					// No agentIdSilent either: 'local' is a session type,
+					// not a chat agent id.
+					const result = await chatService.sendRequest(sessionResource, options.prompt, {
+						attachedContext,
+						...(restoredModelId ? { userSelectedModelId: restoredModelId } : {}),
+					});
 					if (result.kind === 'queued') {
 						await result.deferred;
 					} else if (result.kind === 'sent') {
