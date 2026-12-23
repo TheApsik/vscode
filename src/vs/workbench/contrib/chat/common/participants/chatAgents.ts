@@ -18,6 +18,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { Command } from '../../../../../editor/common/languages.js';
 import type { MessageOrigin } from '../../../../../platform/agentHost/common/state/protocol/state.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
 import { ContextKeyExpr, IContextKey, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
 import { createDecorator } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -312,6 +313,7 @@ export class ChatAgentService extends Disposable implements IChatAgentService {
 	constructor(
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
+		@ILogService private readonly logService: ILogService = new NullLogService(),
 	) {
 		super();
 		this._hasDefaultAgent = ChatContextKeys.enabled.bindTo(this.contextKeyService);
@@ -542,12 +544,15 @@ export class ChatAgentService extends Disposable implements IChatAgentService {
 	async invokeAgent(id: string, request: IChatAgentRequest, progress: (parts: IChatProgress[]) => void, history: IChatAgentHistoryEntry[], token: CancellationToken): Promise<IChatAgentResult> {
 		markChat(request.sessionResource, ChatPerfMark.AgentWillInvoke);
 		const data = this._agents.get(id);
+		this.logService.info(`[VIDEO-DEBUG] ChatAgentService.invokeAgent ENTER agentId=${id} requestId=${request.requestId} hasImpl=${!!data?.impl} variables=${request.variables.variables.map(v => `${v.kind}:${v.name}`).join(',')}`);
 		if (!data?.impl) {
 			throw new Error(`No activated agent with id "${id}"`);
 		}
 
 		this._onWillInvokeAgent.fire({ agentId: id, request });
+		this.logService.info(`[VIDEO-DEBUG] ChatAgentService.invokeAgent impl.invoke ENTER agentId=${id} requestId=${request.requestId}`);
 		const result = await data.impl.invoke(request, progress, history, token);
+		this.logService.info(`[VIDEO-DEBUG] ChatAgentService.invokeAgent impl.invoke EXIT agentId=${id} requestId=${request.requestId}`);
 		markChat(request.sessionResource, ChatPerfMark.AgentDidInvoke);
 		return result;
 	}
