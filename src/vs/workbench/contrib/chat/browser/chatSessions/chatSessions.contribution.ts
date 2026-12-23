@@ -61,6 +61,7 @@ import { isRemoteAgentHostSessionType } from '../../../../../platform/agentHost/
 import { AgentHostCodexAgentEnabledSettingId, CodexPreferAgentHostEditorSettingId } from '../../../../../platform/agentHost/common/agentService.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { LegacyCopilotSandboxMigration } from './legacyCopilotSandboxMigration.js';
+import { ChatViewPaneTarget, IChatWidgetService } from '../chat.js';
 
 const extensionPoint = ExtensionsRegistry.registerExtensionPoint<IChatSessionsExtensionPoint[]>({
 	extensionPoint: 'chatSessions',
@@ -433,6 +434,72 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 		// Listen for context changes and re-evaluate contributions
 		this._register(Event.filter(this._contextKeyService.onDidChangeContext, e => e.affectsSome(this._contextKeys))(() => {
 			this._evaluateAvailability();
+		}));
+
+		// Programmatic dispatch into a built-in `local` session. The per-type
+		// `openSessionWithPrompt.<type>` / `openNewSessionSidebar.<type>` commands
+		// are only registered for extension-contributed session types, so local
+		// sessions have no single-call way to open (or create) a session and
+		// send a prompt. Extensions cannot reach IChatService / IChatWidgetService
+		// directly, so these two commands are the extension-host-reachable
+		// counterpart: open the session by URI in the sidebar and send the
+		// prompt into that same session (never a fresh widget).
+		this._register(registerAction2(class SendPromptToLocalSessionAction extends Action2 {
+			constructor() {
+				super({
+					id: 'workbench.action.chat.sendPrompt.local',
+					title: localize2('interactiveSession.sendPromptLocal', "Send Prompt to Local Session"),
+					category: CHAT_CATEGORY,
+					f1: false,
+					precondition: ChatContextKeys.enabled,
+				});
+			}
+
+			async run(accessor: ServicesAccessor, options?: { resource: UriComponents; prompt: string }): Promise<void> {
+				if (!options) {
+					return;
+				}
+				const chatService = accessor.get(IChatService);
+				const widgetService = accessor.get(IChatWidgetService);
+				const customizationHarnessService = accessor.get(ICustomizationHarnessService);
+				const toolsService = accessor.get(ILanguageModelToolsService);
+				const sessionResource = URI.revive(options.resource);
+				const ref = await chatService.acquireOrLoadSession(sessionResource, ChatAgentLocation.Chat, CancellationToken.None, 'ChatSessionsContribution#sendPromptLocal');
+				try {
+					const promptFile = await resolvePromptSlashCommand(options.prompt, sessionResource, customizationHarnessService, toolsService);
+					const attachedContext = promptFile ? [promptFile] : undefined;
+					const result = await chatService.sendRequest(sessionResource, options.prompt, { agentIdSilent: SessionType.Local, attachedContext });
+					if (result.kind === 'queued') {
+						await result.deferred;
+					} else if (result.kind === 'sent') {
+						await result.data.responseCompletePromise;
+					}
+				} finally {
+					ref?.dispose();
+				}
+				// Show the session after sending (not before): openSession
+				// only reveals the widget, it does not send anything, and
+				// revealing first could create a fresh widget before the
+				// request lands. The request is addressed to the session
+				// resource itself, so the session stays the same either way.
+				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
+			}
+		}));
+
+		this._register(registerAction2(class OpenNewLocalSessionSidebarAction extends Action2 {
+			constructor() {
+				super({
+					id: 'workbench.action.chat.openNewSessionSidebar.local',
+					title: localize2('interactiveSession.openNewSessionSidebarLocal', "New Local Session"),
+					category: CHAT_CATEGORY,
+					f1: false,
+					precondition: ChatContextKeys.enabled,
+				});
+			}
+
+			async run(accessor: ServicesAccessor, chatOptions?: NewChatSessionSendOptions): Promise<URI | undefined> {
+				return openChatSession(accessor, { type: SessionType.Local, displayName: localize('chat', "Chat"), position: ChatSessionPosition.Sidebar }, chatOptions);
+			}
 		}));
 
 		const builtinSessionProviders = [AgentSessionProviders.Local];

@@ -14,13 +14,14 @@
 // Local sessions (`vscode-chat-session://local/<id>`) have NO
 // `openSessionWithPrompt.<type>` command — those per-type commands are only
 // registered for extension-contributed session types, and `local` is a
-// built-in provider. Local sessions are therefore shown in the Chat view
-// (sidebar) via `workbench.action.chat.openSessionInSidebar`. The prompt
-// must be sent with `workbench.action.chat.sendPrompt`, which sends to the
-// session of the currently open widget. `workbench.action.chat.open` only
-// opens a chat widget and accepts the prompt into it; when no widget was
-// focused yet, `revealWidget()` creates a NEW session and the message
-// lands there instead of in the requested one.
+// built-in provider. Core therefore registers two dedicated commands for
+// it: `workbench.action.chat.sendPrompt.local` (acquire/load the session
+// by URI and send the prompt into that same session) and
+// `workbench.action.chat.openNewSessionSidebar.local` (new local session
+// in the sidebar with the prompt). Do NOT use `workbench.action.chat.open`
+// here: it only accepts the prompt into a revealed widget, and when no
+// widget was focused yet, `revealWidget()` creates a NEW session and the
+// message lands there instead of in the requested one.
 // Contributed types (agent-host-*, copilot-cloud-agent, ...) keep the
 // single-call openSessionWithPrompt.<type> path.
 
@@ -102,9 +103,10 @@ async function dispatch(entry: QueueEntry, queueDir: string): Promise<void> {
 		// requesting session's type. Bare ids are local sessions.
 		const type = target.includes('://') ? sessionTypeFromUri(target) : 'local';
 		if (type === 'local') {
-			// No openNewSessionSidebar.local either: open the plain chat view
-			// and submit the launch prompt there.
-			await vscode.commands.executeCommand('workbench.action.chat.open', { query: entry.message });
+			await vscode.commands.executeCommand(
+				'workbench.action.chat.openNewSessionSidebar.local',
+				{ prompt: entry.message }
+			);
 			return;
 		}
 		await vscode.commands.executeCommand(
@@ -116,19 +118,14 @@ async function dispatch(entry: QueueEntry, queueDir: string): Promise<void> {
 	// 'send' and 'failure' both go to the requesting session.
 	const resource = vscode.Uri.parse(target);
 	if (isLocalSessionUri(target)) {
-		// Local sessions: show the session in the Chat view (sidebar) via
-		// openSessionInSidebar (opens by URI with ChatViewPaneTarget), then
-		// submit the prompt into that session. chat.open must NOT be used
-		// here: it reveals a chat widget and submits the query into it, but
-		// after a restart no widget is focused, so revealWidget() creates a
-		// new session. sendPrompt instead sends to the session of the widget
-		// the open just revealed. The wait lets openSession's async widget
-		// creation settle; polling would be better, but the extension has
-		// no API to observe the active widget.
-		await vscode.commands.executeCommand('workbench.action.chat.openSessionInSidebar', resource.toJSON());
-		await diagnosticLog(queueDir, 'local_session_opened', { entryId: entry.id, target });
-		await new Promise(resolve => setTimeout(resolve, 500));
-		await vscode.commands.executeCommand('workbench.action.chat.sendPrompt', entry.message);
+		// Local sessions: one command loads the session by URI and sends
+		// the prompt into that same session, then reveals it in the
+		// sidebar. No widget juggling, no sleep, no second command that
+		// could send into whatever widget happens to be focused.
+		await vscode.commands.executeCommand('workbench.action.chat.sendPrompt.local', {
+			resource: resource.toJSON(),
+			prompt: entry.message,
+		});
 		await diagnosticLog(queueDir, 'local_sendPrompt_done', { entryId: entry.id, target });
 		return;
 	}
