@@ -52,6 +52,7 @@ export class LanguageModelAccessPrompt extends PromptElement<Props> {
 		const chatMessages: (UserMessage | AssistantMessage)[] = [];
 
 		for (const message of this.props.messages) {
+			console.log(`[VIDEO-DEBUG] LanguageModelAccessPrompt input role=${message.role} parts=${message.content.map(part => part instanceof vscode.LanguageModelDataPart ? `DataPart(${part.mimeType},${part.data.length} bytes)` : part.constructor.name).join(',')}`);
 			if (message.role === vscode.LanguageModelChatMessageRole.System) {
 				// Filter out DataPart since it does not share the same value type and does not have callId, function, etc.
 				const filteredContent = message.content.filter(part => !(part instanceof vscode.LanguageModelDataPart));

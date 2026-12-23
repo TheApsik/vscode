@@ -102,6 +102,7 @@ export class AgentHostByokLmHandler extends Disposable implements IAgentHostByok
 		}
 
 		const messages = this._toChatMessages(request);
+		this._logService.info(`[VIDEO-DEBUG] chat vendor=${request.vendor} modelId=${request.modelId} identifier=${modelIdentifier} messages=${JSON.stringify(messages.map(m => `${m.role}:${m.content.map(part => part.type === 'data' ? `data(${part.mimeType},${(part.data as Uint8Array).byteLength} bytes)` : part.type).join(',')}`))}`);
 		const tools = request.tools?.length
 			? request.tools.map(tool => ({
 				name: tool.name,
