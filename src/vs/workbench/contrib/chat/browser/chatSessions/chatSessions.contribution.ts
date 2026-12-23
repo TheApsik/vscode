@@ -489,7 +489,12 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 				try {
 					const promptFile = await resolvePromptSlashCommand(options.prompt, sessionResource, customizationHarnessService, toolsService);
 					const attachedContext = promptFile ? [promptFile] : undefined;
-					const result = await chatService.sendRequest(sessionResource, options.prompt, { agentIdSilent: SessionType.Local, attachedContext });
+					// No agentIdSilent: 'local' is a session type, not a chat
+					// agent id, so getAgent('local') misses and the send
+					// falls back to the default agent. The session's own
+					// inputState (mode + selectedModel) is what must be
+					// preserved, exactly as an ordinary follow-up send.
+					const result = await chatService.sendRequest(sessionResource, options.prompt, { attachedContext });
 					if (result.kind === 'queued') {
 						await result.deferred;
 					} else if (result.kind === 'sent') {

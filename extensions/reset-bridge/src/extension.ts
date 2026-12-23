@@ -167,7 +167,24 @@ async function rewriteRemaining(queueFile: string, remaining: QueueEntry[]): Pro
 	await fs.rename(tmp, queueFile);
 }
 
+// Single-flight guard: the poll timer fires every pollIntervalMs, but a
+// dispatch awaits a full model response (seconds), so overlapping drains
+// would re-read the same queue entry and send the same prompt twice.
+let drainInFlight = false;
+
 async function drainQueue(queueDir: string): Promise<void> {
+	if (drainInFlight) {
+		return;
+	}
+	drainInFlight = true;
+	try {
+		await drainQueueOnce(queueDir);
+	} finally {
+		drainInFlight = false;
+	}
+}
+
+async function drainQueueOnce(queueDir: string): Promise<void> {
 	const queueFile = path.join(queueDir, QUEUE_FILENAME);
 	let entries: QueueEntry[];
 	try {
