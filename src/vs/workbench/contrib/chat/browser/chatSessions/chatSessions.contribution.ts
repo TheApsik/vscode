@@ -530,22 +530,6 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 			}
 		}));
 
-		this._register(registerAction2(class OpenNewLocalSessionSidebarAction extends Action2 {
-			constructor() {
-				super({
-					id: 'workbench.action.chat.openNewSessionSidebar.local',
-					title: localize2('interactiveSession.openNewSessionSidebarLocal', "New Local Session"),
-					category: CHAT_CATEGORY,
-					f1: false,
-					precondition: ChatContextKeys.enabled,
-				});
-			}
-
-			async run(accessor: ServicesAccessor, chatOptions?: NewChatSessionSendOptions): Promise<URI | undefined> {
-				return openChatSession(accessor, { type: SessionType.Local, displayName: localize('chat', "Chat"), position: ChatSessionPosition.Sidebar }, chatOptions);
-			}
-		}));
-
 		const builtinSessionProviders = [AgentSessionProviders.Local];
 		const contributedSessionProviders = observableFromEvent(
 			this.onDidChangeAvailability,

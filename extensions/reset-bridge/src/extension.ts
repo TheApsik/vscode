@@ -14,14 +14,13 @@
 // Local sessions (`vscode-chat-session://local/<id>`) have NO
 // `openSessionWithPrompt.<type>` command — those per-type commands are only
 // registered for extension-contributed session types, and `local` is a
-// built-in provider. Core therefore registers two dedicated commands for
-// it: `workbench.action.chat.sendPrompt.local` (acquire/load the session
-// by URI and send the prompt into that same session) and
-// `workbench.action.chat.openNewSessionSidebar.local` (new local session
-// in the sidebar with the prompt). Do NOT use `workbench.action.chat.open`
-// here: it only accepts the prompt into a revealed widget, and when no
-// widget was focused yet, `revealWidget()` creates a NEW session and the
-// message lands there instead of in the requested one.
+// built-in provider. Core therefore registers a dedicated command for it:
+// `workbench.action.chat.sendPrompt.local` (acquire/load the session by
+// URI and send the prompt into that same session). Do NOT use
+// `workbench.action.chat.open` here: it only accepts the prompt into a
+// revealed widget, and when no widget was focused yet, `revealWidget()`
+// creates a NEW session and the message lands there instead of in the
+// requested one.
 // Contributed types (agent-host-*, copilot-cloud-agent, ...) keep the
 // single-call openSessionWithPrompt.<type> path.
 
@@ -31,7 +30,7 @@ import * as vscode from 'vscode';
 
 interface QueueEntry {
 	readonly id: string;
-	readonly kind: 'send' | 'new-session' | 'failure';
+	readonly kind: 'send' | 'failure';
 	readonly target: string;
 	readonly message: string;
 	readonly requestId?: string;
@@ -98,23 +97,6 @@ function isLocalSessionUri(uri: string): boolean {
 async function dispatch(entry: QueueEntry, queueDir: string): Promise<void> {
 	const target = entry.target;
 	await diagnosticLog(queueDir, 'dispatch_start', { entryId: entry.id, kind: entry.kind, target, message: entry.message, requestId: entry.requestId });
-	if (entry.kind === 'new-session') {
-		// No resource to open: the command allocates a new session of the
-		// requesting session's type. Bare ids are local sessions.
-		const type = target.includes('://') ? sessionTypeFromUri(target) : 'local';
-		if (type === 'local') {
-			await vscode.commands.executeCommand(
-				'workbench.action.chat.openNewSessionSidebar.local',
-				{ prompt: entry.message }
-			);
-			return;
-		}
-		await vscode.commands.executeCommand(
-			`workbench.action.chat.openNewSessionSidebar.${type}`,
-			{ prompt: entry.message }
-		);
-		return;
-	}
 	// 'send' and 'failure' both go to the requesting session.
 	const resource = vscode.Uri.parse(target);
 	if (isLocalSessionUri(target)) {
@@ -151,7 +133,7 @@ async function readEntries(queueFile: string): Promise<QueueEntry[]> {
 		try {
 			const parsed = JSON.parse(line) as QueueEntry;
 			if (parsed && typeof parsed.id === 'string' && typeof parsed.message === 'string'
-				&& (parsed.kind === 'send' || parsed.kind === 'new-session' || parsed.kind === 'failure')) {
+				&& (parsed.kind === 'send' || parsed.kind === 'failure')) {
 				entries.push(parsed);
 			}
 		} catch {
@@ -168,7 +150,7 @@ async function rewriteRemaining(queueFile: string, remaining: QueueEntry[]): Pro
 }
 
 // Single-flight guard: the poll timer fires every pollIntervalMs, but a
-// dispatch awaits a full model response (seconds), so overlapping drains
+// dispatch awaits a full model response (seconds),
 // would re-read the same queue entry and send the same prompt twice.
 let drainInFlight = false;
 
