@@ -130,6 +130,10 @@ export class ExtensionContributedChatEndpoint implements IChatEndpoint {
 		return this.languageModel?.capabilities?.supportsImageToText ?? false;
 	}
 
+	get supportsVideo(): boolean | undefined {
+		return this.languageModel?.capabilities?.supportsVideo;
+	}
+
 	get supportsPrediction(): boolean {
 		return false;
 	}
@@ -371,6 +375,14 @@ export function convertToApiChatMessage(messages: Raw.ChatMessage[], options: Co
 		for (const contentPart of message.content) {
 			if (contentPart.type === Raw.ChatCompletionContentPartKind.Text) {
 				apiContent.push(new vscode.LanguageModelTextPart(contentPart.text));
+			} else if (contentPart.type === Raw.ChatCompletionContentPartKind.Document) {
+				// Video attachments render as Document parts; forward them as generic
+				// DataParts so LanguageModelAccessPrompt converts them back to Document
+				// and the wire converter emits `video_url` parts. Non-video documents
+				// (e.g. PDFs) stay dropped, matching the Chat Completions behavior.
+				if (contentPart.documentData.mediaType === 'video/mp4' || contentPart.documentData.mediaType === 'video/webm') {
+					apiContent.push(new vscode.LanguageModelDataPart(Buffer.from(contentPart.documentData.data, 'base64'), contentPart.documentData.mediaType));
+				}
 			} else if (contentPart.type === Raw.ChatCompletionContentPartKind.Image) {
 				// Handle base64 encoded images
 				if (contentPart.imageUrl.url.startsWith('data:')) {
