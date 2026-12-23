@@ -464,21 +464,28 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 				const customizationHarnessService = accessor.get(ICustomizationHarnessService);
 				const toolsService = accessor.get(ILanguageModelToolsService);
 				const sessionResource = URI.revive(options.resource);
-				// Open (restore) the session in the sidebar FIRST. Restoring a
-				// local session is asynchronous: acquireOrLoadSession can
-				// return undefined when the store read races the restore
-				// (e.g. first drain right after activation), and sendRequest
-				// then throws "Unknown session". The view host's openSession
-				// acquires the model itself, so by the time it resolves the
-				// session is in the model cache and sendRequest succeeds.
-				// The request is addressed to the session resource, so
-				// revealing the widget first cannot redirect it into a
-				// fresh session.
-				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
-				const ref = await chatService.acquireOrLoadSession(sessionResource, ChatAgentLocation.Chat, CancellationToken.None, 'ChatSessionsContribution#sendPromptLocal');
+				// Load the session FIRST via acquireOrLoadSession, retrying
+				// while the store read comes back empty: right after a
+				// restart the ChatSessionStore read (sequenced through its
+				// store queue) can transiently return undefined, and the
+				// view host's openSession would then fall back to a fresh
+				// new session instead of the requested one. Only once the
+				// model is in the cache do we open the session in the
+				// sidebar (so it is restored, not replaced) and send the
+				// prompt into that same session resource.
+				const logService = accessor.get(ILogService);
+				let ref: Awaited<ReturnType<IChatService['acquireOrLoadSession']>> | undefined;
+				for (let attempt = 0; attempt < 5 && !ref; attempt++) {
+					ref = await chatService.acquireOrLoadSession(sessionResource, ChatAgentLocation.Chat, CancellationToken.None, 'ChatSessionsContribution#sendPromptLocal');
+					if (!ref && attempt < 4) {
+						logService.info(`[ChatSessionsContribution] sendPrompt.local: session ${sessionResource.toString()} not loaded yet (attempt ${attempt + 1}/5), retrying`);
+						await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+					}
+				}
 				if (!ref) {
 					throw new Error(`Failed to load chat session: ${sessionResource.toString()}`);
 				}
+				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
 				try {
 					const promptFile = await resolvePromptSlashCommand(options.prompt, sessionResource, customizationHarnessService, toolsService);
 					const attachedContext = promptFile ? [promptFile] : undefined;
