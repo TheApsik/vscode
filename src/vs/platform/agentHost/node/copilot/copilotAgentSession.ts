@@ -8818,8 +8818,8 @@ export class CopilotAgentSession extends Disposable {
 				readonlySnapshotPaths.push(entry.readonlySnapshotPath);
 			}
 		}
-		if (sdkAttachments?.length) {
-			this._logService.trace(`[Copilot:${this.sessionId}] Attachments: ${JSON.stringify(sdkAttachments.map(attachment => ({ type: attachment.type })))}`);
+		if (attachments?.length) {
+			this._logService.info(`[Copilot:${this.sessionId}] [VIDEO-DEBUG] _toSdkAttachments input: ${JSON.stringify((attachments ?? []).map(a => a.type === MessageAttachmentKind.EmbeddedResource ? { type: a.type, displayKind: a.displayKind, contentType: a.contentType, dataBase64Chars: a.data.length, label: a.label } : a.type === MessageAttachmentKind.Resource ? { type: a.type, displayKind: a.displayKind, uri: a.uri, label: a.label, meta: a._meta ?? null } : { type: a.type, displayKind: a.displayKind, label: a.label }))} -> sdk: ${JSON.stringify(sdkAttachments.map(attachment => ({ type: attachment.type, mimeType: attachment.type === 'blob' ? attachment.mimeType : undefined, path: attachment.type === 'file' || attachment.type === 'directory' ? attachment.path : undefined, displayName: attachment.displayName })))}`);
 		}
 		return { attachments: sdkAttachments.length ? sdkAttachments : undefined, completionReferences, readonlySnapshotPaths };
 	}

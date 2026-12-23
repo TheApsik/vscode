@@ -15314,6 +15314,9 @@ export class AgentService extends Disposable implements IAgentService {
 		const sanitized = this._isForgedSnapshotResource(attachment, roots.known)
 			? withoutHostSnapshotAttachmentMeta(attachment)
 			: attachment;
+		// [VIDEO-DEBUG] Every attachment entering the rewrite, so a missing video is visible even
+		// if neither the EmbeddedResource nor Resource branch below matches it.
+		this._logService.info(`[AgentService] [VIDEO-DEBUG] _rewriteSingleAttachment input type=${sanitized.type} displayKind=${sanitized.displayKind} label=${sanitized.label} contentType=${sanitized.type === MessageAttachmentKind.EmbeddedResource ? sanitized.contentType : 'n/a'} uri=${sanitized.type === MessageAttachmentKind.Resource ? sanitized.uri : 'n/a'} dataBase64Chars=${sanitized.type === MessageAttachmentKind.EmbeddedResource ? sanitized.data.length : 'n/a'}`);
 		try {
 			if (sanitized.type === MessageAttachmentKind.EmbeddedResource) {
 				const bytes = decodeBase64(sanitized.data).buffer;
