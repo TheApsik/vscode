@@ -314,6 +314,10 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 				transaction(tx => this._timeline.restoreFromState(restoredSessionState.timeline!, tx));
 			}
 			await this._initEntries(restoredSessionState.recentSnapshot);
+
+			if (this._store.isDisposed) {
+				return; // disposed while restoring entries
+			}
 		}
 
 		this._state.set(ChatEditingSessionState.Idle, undefined);
@@ -984,6 +988,9 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 		// Reset all the files which are modified in this session state
 		// but which are not found in the snapshot
 		for (const entry of this._entriesObs.get()) {
+			if (this._store.isDisposed) {
+				return; // disposed while restoring entries
+			}
 			const snapshotEntry = entries.get(entry.modifiedURI);
 			if (!snapshotEntry) {
 				await entry.resetToInitialContent();
@@ -994,6 +1001,10 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 		const entriesArr: AbstractChatEditingModifiedFileEntry[] = [];
 		// Restore all entries from the snapshot
 		for (const snapshotEntry of entries.values()) {
+			if (this._store.isDisposed) {
+				dispose(entriesArr);
+				return; // disposed while restoring entries
+			}
 			let entry: AbstractChatEditingModifiedFileEntry | undefined;
 
 			if (snapshotEntry.isDeleted) {
@@ -1176,10 +1187,21 @@ export class ChatEditingSession extends Disposable implements IChatEditingSessio
 			if (!maybeEntry) {
 				return undefined;
 			}
+			if (this._store.isDisposed) {
+				maybeEntry.dispose();
+				return undefined;
+			}
 			entry = maybeEntry;
 			if (initialContent === undefined) {
 				this._initialFileContents.set(resource, entry.initialContent);
 			}
+		}
+
+		if (this._store.isDisposed) {
+			if (!existingExternalEntry) {
+				entry.dispose();
+			}
+			return undefined;
 		}
 
 		// If an entry is deleted e.g. reverting a created file,
