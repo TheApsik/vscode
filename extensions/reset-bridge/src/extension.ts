@@ -9,10 +9,16 @@
 // The MCP server is an external process and has no supported way to inject a
 // message into a chat session, so it appends JSONL entries to
 // reset-requests.jsonl in the run/ directory. This extension polls that file
-// and dispatches each entry via the public workbench chat commands:
+// and dispatches each entry via the public workbench chat commands.
 //
-//   send / failure -> workbench.action.chat.openSessionWithPrompt.<type>
-//   new-session    -> workbench.action.chat.openNewSessionSidebar.<type>
+// Local sessions (`vscode-chat-session://local/<id>`) have NO
+// `openSessionWithPrompt.<type>` command — those per-type commands are only
+// registered for extension-contributed session types, and `local` is a
+// built-in provider. For local sessions the editor must be opened by URI
+// first (ChatEditorInput resolves vscode-chat-session:// URIs), then
+// `workbench.action.chat.open` submits the prompt to the focused widget.
+// Contributed types (agent-host-*, copilot-cloud-agent, ...) keep the
+// single-call openSessionWithPrompt.<type> path.
 
 import { promises as fs } from 'fs';
 import * as path from 'path';
@@ -56,12 +62,23 @@ function sessionTypeFromUri(uri: string): string {
 	return colon !== -1 ? uri.slice(0, colon) : 'local';
 }
 
+/** Whether `uri` is a built-in local session (no per-type command exists). */
+function isLocalSessionUri(uri: string): boolean {
+	return uri.startsWith('vscode-chat-session://local/');
+}
+
 async function dispatch(entry: QueueEntry): Promise<void> {
 	const target = entry.target;
 	if (entry.kind === 'new-session') {
 		// No resource to open: the command allocates a new session of the
 		// requesting session's type. Bare ids are local sessions.
 		const type = target.includes('://') ? sessionTypeFromUri(target) : 'local';
+		if (type === 'local') {
+			// No openNewSessionSidebar.local either: open the plain chat view
+			// and submit the launch prompt there.
+			await vscode.commands.executeCommand('workbench.action.chat.open', { query: entry.message });
+			return;
+		}
 		await vscode.commands.executeCommand(
 			`workbench.action.chat.openNewSessionSidebar.${type}`,
 			{ prompt: entry.message }
@@ -70,6 +87,15 @@ async function dispatch(entry: QueueEntry): Promise<void> {
 	}
 	// 'send' and 'failure' both go to the requesting session.
 	const resource = vscode.Uri.parse(target);
+	if (isLocalSessionUri(target)) {
+		// Local sessions: open the session editor by URI first (this makes
+		// it the focused chat widget), then submit the prompt — chat.open
+		// acts on the last focused widget, so the open must settle first.
+		await vscode.commands.executeCommand('_workbench.open', resource.toJSON());
+		await new Promise(resolve => setTimeout(resolve, 500));
+		await vscode.commands.executeCommand('workbench.action.chat.open', { query: entry.message });
+		return;
+	}
 	await vscode.commands.executeCommand(
 		`workbench.action.chat.openSessionWithPrompt.${sessionTypeFromUri(target)}`,
 		{ resource: resource.toJSON(), prompt: entry.message }
@@ -118,15 +144,21 @@ async function drainQueue(queueDir: string): Promise<void> {
 	if (entries.length === 0) {
 		return;
 	}
-	// Consume-then-dispatch: remove entries before sending so a crash does
-	// not re-send them, and a failed dispatch is logged, not retried forever.
-	await rewriteRemaining(queueFile, []);
+	// Dispatch first, then remove only the entries that succeeded. The old
+	// consume-then-dispatch order dropped entries whose command was not
+	// registered yet (chat contributions activate lazily), silently losing
+	// the follow-up message.
+	const remaining: QueueEntry[] = [];
 	for (const entry of entries) {
 		try {
 			await dispatch(entry);
 		} catch (error) {
 			console.error(`[reset-bridge] Failed to deliver entry ${entry.id}:`, error);
+			remaining.push(entry);
 		}
+	}
+	if (remaining.length !== entries.length) {
+		await rewriteRemaining(queueFile, remaining);
 	}
 }
 
