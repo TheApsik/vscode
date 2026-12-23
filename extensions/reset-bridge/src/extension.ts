@@ -15,8 +15,12 @@
 // `openSessionWithPrompt.<type>` command — those per-type commands are only
 // registered for extension-contributed session types, and `local` is a
 // built-in provider. Local sessions are therefore shown in the Chat view
-// (sidebar) via `workbench.action.chat.openSessionInSidebar`, then
-// `workbench.action.chat.open` submits the prompt to the focused widget.
+// (sidebar) via `workbench.action.chat.openSessionInSidebar`. The prompt
+// must be sent with `workbench.action.chat.sendPrompt`, which sends to the
+// session of the currently open widget. `workbench.action.chat.open` only
+// opens a chat widget and accepts the prompt into it; when no widget was
+// focused yet, `revealWidget()` creates a NEW session and the message
+// lands there instead of in the requested one.
 // Contributed types (agent-host-*, copilot-cloud-agent, ...) keep the
 // single-call openSessionWithPrompt.<type> path.
 
@@ -90,13 +94,16 @@ async function dispatch(entry: QueueEntry): Promise<void> {
 	if (isLocalSessionUri(target)) {
 		// Local sessions: show the session in the Chat view (sidebar) via
 		// openSessionInSidebar (opens by URI with ChatViewPaneTarget), then
-		// submit the prompt — chat.open acts on the last focused widget, so
-		// the open must settle first. (Previously _workbench.open was used,
-		// which opened the session as a separate editor tab/window instead
-		// of in the sidebar.)
+		// submit the prompt into that session. chat.open must NOT be used
+		// here: it reveals a chat widget and submits the query into it, but
+		// after a restart no widget is focused, so revealWidget() creates a
+		// new session. sendPrompt instead sends to the session of the widget
+		// the open just revealed. The wait lets openSession's async widget
+		// creation settle; polling would be better, but the extension has
+		// no API to observe the active widget.
 		await vscode.commands.executeCommand('workbench.action.chat.openSessionInSidebar', resource.toJSON());
 		await new Promise(resolve => setTimeout(resolve, 500));
-		await vscode.commands.executeCommand('workbench.action.chat.open', { query: entry.message });
+		await vscode.commands.executeCommand('workbench.action.chat.sendPrompt', entry.message);
 		return;
 	}
 	await vscode.commands.executeCommand(
