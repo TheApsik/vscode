@@ -1,0 +1,46 @@
+{
+	"name": "reset-bridge",
+	"displayName": "Reset Bridge",
+	"description": "Delivers queued reset follow-up messages from the reset_vscode MCP tool into chat sessions.",
+	"version": "1.0.0",
+	"publisher": "vscode",
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.5.0"
+	},
+	"capabilities": {
+		"virtualWorkspaces": false,
+		"untrustedWorkspaces": {
+			"supported": true
+		}
+	},
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"main": "./out/extension",
+	"scripts": {
+		"compile": "gulp compile-extension:reset-bridge",
+		"watch": "gulp watch-extension:reset-bridge"
+	},
+	"contributes": {
+		"configuration": {
+			"title": "Reset Bridge",
+			"properties": {
+				"resetBridge.queueDir": {
+					"description": "Directory containing reset-requests.jsonl written by the reset_vscode MCP server. Defaults to ../vscode-tools/run next to the workspace folder.",
+					"type": "string",
+					"default": ""
+				},
+				"resetBridge.pollIntervalMs": {
+					"description": "How often to check reset-requests.jsonl for new entries.",
+					"type": "number",
+					"default": 2000,
+					"minimum": 250
+				}
+			}
+		}
+	},
+	"devDependencies": {
+		"@types/node": "24.x"
+	}
+}
