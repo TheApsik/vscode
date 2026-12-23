@@ -130,8 +130,8 @@ export class ExtensionContributedChatEndpoint implements IChatEndpoint {
 		return this.languageModel?.capabilities?.supportsImageToText ?? false;
 	}
 
-	get supportsVideo(): boolean | undefined {
-		return this.languageModel?.capabilities?.supportsVideo;
+	get supportsVideo(): boolean {
+		return this.languageModel?.capabilities?.supportsVideo ?? false;
 	}
 
 	get supportsPrediction(): boolean {
