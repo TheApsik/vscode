@@ -186,7 +186,12 @@ export class PasteVideoProvider implements DocumentPasteEditProvider {
 		@ILogService private readonly logService: ILogService,
 	) {
 		this.videosFolder = joinPath(this.environmentService.workspaceStorageHome, 'vscode-chat-videos');
-		cleanupOldImages(this.fileService, this.logService, this.videosFolder);
+		// Do NOT call cleanupOldImages here: unlike images, videos are kept as
+		// references for the attachment pill's preview and for restoreAttachments,
+		// so deleting the folder (e.g. when its children all look "old" or when
+		// the folder was never created by an earlier build) breaks preview.
+		// Videos are bounded by MAX_VIDEO_ATTACHMENT_SIZE_BYTES and the user
+		// can clear the folder manually; revisit with a dedicated retention policy.
 	}
 
 	async provideDocumentPasteEdits(model: ITextModel, ranges: readonly IRange[], dataTransfer: IReadonlyVSDataTransfer, context: DocumentPasteContext, token: CancellationToken): Promise<DocumentPasteEditsSession | undefined> {

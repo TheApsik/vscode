@@ -1047,6 +1047,7 @@ export class VideoAttachmentWidget extends AbstractChatAttachmentWidget {
 		@IConfigurationService configurationService: IConfigurationService,
 		@ILabelService private readonly labelService: ILabelService,
 		@IFileService private readonly fileService: IFileService,
+		@ILogService private readonly logService: ILogService,
 	) {
 		super(attachment, options, container, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService);
 		this.element.classList.add('video-attachment');
@@ -1087,7 +1088,13 @@ export class VideoAttachmentWidget extends AbstractChatAttachmentWidget {
 				store.add(toDisposable(() => URL.revokeObjectURL(resourceUrl)));
 				video.src = resourceUrl;
 				dom.hide(fallback);
-			}).catch(() => { /* keep icon fallback */ });
+			}).catch(() => {
+				// The on-disk copy may be gone (e.g. an older build cleaned the
+				// folder or the workspace storage was reset). Keep the icon
+				// fallback and surface the missing reference so the user knows
+				// the preview is unavailable rather than the attachment failing.
+				this.logService.warn(`[Chat] Video preview file missing: ${resource.toString()}`);
+			});
 		}
 		this.element.style.cursor = 'pointer';
 		this._register(registerOpenEditorListeners(this.element, async () => {
