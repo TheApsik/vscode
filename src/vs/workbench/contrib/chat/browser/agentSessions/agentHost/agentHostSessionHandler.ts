@@ -4023,7 +4023,6 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 		const turnId = request.requestId;
 		const chatURI = this._getChatURI(request.sessionResource);
 		const turnChannel = chatURI;
-		// [VIDEO-DEBUG] Turn start: the request and the converted attachments as they reach the host.
 		this._logService.info(`[VIDEO-DEBUG] turn start requestId=${request.requestId} message=${JSON.stringify(request.message)} inputVariables=${JSON.stringify(request.variables.variables.map(v => ({ kind: v.kind, name: v.name, fullName: v.fullName, mimeType: (v as { mimeType?: string }).mimeType, isPasted: (v as { isPasted?: boolean }).isPasted, hasValue: v.value !== undefined, references: v.references?.map(r => URI.isUri(r.reference) ? r.reference.toString() : String(r.reference)) })))}`);
 		const messageAttachments = this._convertVariablesToAttachments(request.variables.variables, request.sessionResource, request.message);
 		this._logService.info(`[VIDEO-DEBUG] turn start converted attachments=${JSON.stringify(messageAttachments.map(a => a.type === MessageAttachmentKind.EmbeddedResource ? { type: a.type, displayKind: a.displayKind, label: a.label, contentType: a.contentType, dataBase64Chars: a.data.length } : a.type === MessageAttachmentKind.Resource ? { type: a.type, displayKind: a.displayKind, label: a.label, uri: a.uri, meta: a._meta ?? null } : { type: a.type, displayKind: a.displayKind, label: a.label }))}`);
