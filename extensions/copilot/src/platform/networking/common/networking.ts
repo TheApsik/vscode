@@ -350,6 +350,8 @@ export interface IChatEndpoint extends IEndpoint {
 	readonly supportsContextEditing?: boolean;
 	readonly supportsToolCalls: boolean;
 	readonly supportsVision: boolean;
+	/** Whether the model accepts video attachments (mp4/webm) as binary data. */
+	readonly supportsVideo?: boolean;
 	readonly supportsPrediction: boolean;
 	readonly supportedEditTools?: readonly EndpointEditToolName[];
 	readonly showInModelPicker: boolean;

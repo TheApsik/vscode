@@ -3,7 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { BasePromptElementProps, PromptElement, PromptElementProps, PromptPiece, PromptReference, PromptSizing, TextChunk, UserMessage } from '@vscode/prompt-tsx';
+import * as l10n from '@vscode/l10n';
+import { BasePromptElementProps, ChatResponseReferencePartStatusKind, Document, PromptElement, PromptElementProps, PromptPiece, PromptReference, PromptSizing, TextChunk, UserMessage } from '@vscode/prompt-tsx';
 import type { Diagnostic, LanguageModelToolInformation } from 'vscode';
 import { ChatFetchResponseType, ChatLocation } from '../../../../platform/chat/common/commonTypes';
 import { ConfigKey, IConfigurationService } from '../../../../platform/configuration/common/configurationService';
@@ -257,7 +258,11 @@ export async function renderChatVariables(chatVariables: ChatVariablesCollection
 				</Tag>
 			);
 		} else if (variableValue instanceof ChatReferenceBinaryData) {
-			elements.push(<Image variableName={variableName} variableValue={await variableValue.data()} reference={variableValue.reference} omitReferences={omitReferences}></Image>);
+			if (variableValue.mimeType.startsWith('video/')) {
+				elements.push(<Video variableName={variableName} variableValue={await variableValue.data()} mimeType={variableValue.mimeType} reference={variableValue.reference} omitReferences={omitReferences} />);
+			} else {
+				elements.push(<Image variableName={variableName} variableValue={await variableValue.data()} reference={variableValue.reference} omitReferences={omitReferences}></Image>);
+			}
 		} else if (typeof ChatReferenceDiagnostic !== 'undefined' && variableValue instanceof ChatReferenceDiagnostic) { // check undefined to avoid breaking old Insiders versions
 			elements.push(<DiagnosticVariable diagnostics={variableValue.diagnostics} useCookbook={useFixCookbook ?? false} />);
 		}
@@ -269,6 +274,50 @@ interface IDiagnosticVariableProps extends BasePromptElementProps {
 	diagnostics: [uri: Uri, diagnostics: Diagnostic[]][];
 	useCookbook?: boolean;
 	// useRelatedInfo?: boolean;
+}
+
+interface VideoProps extends BasePromptElementProps {
+	variableName: string;
+	variableValue: Uint8Array;
+	mimeType: string;
+	reference?: Uri;
+	omitReferences?: boolean;
+}
+
+/**
+ * Renders a video attachment as a prompt-tsx `Document` part. The wire
+ * converters (`rawMessageToCAPI`, `responsesApi`) expand video documents
+ * into `video_url` / `input_file` content parts; models without video
+ * support get an omitted reference instead.
+ */
+class Video extends PromptElement<VideoProps, void> {
+	constructor(
+		props: PromptElementProps<VideoProps>,
+		@IPromptEndpoint private readonly promptEndpoint: IPromptEndpoint,
+	) {
+		super(props);
+	}
+
+	override async render(_state: void, _sizing: PromptSizing): Promise<PromptPiece<any, any> | undefined> {
+		const uri = this.props.reference ?? Uri.parse('Attached Video');
+		if (!this.promptEndpoint.supportsVideo) {
+			if (this.props.omitReferences) {
+				return undefined;
+			}
+			return (
+				<references value={[new PromptReference(this.props.variableName ? { variableName: this.props.variableName, value: uri } : uri, undefined, { status: { description: l10n.t("{0} does not support video.", this.promptEndpoint.model), kind: ChatResponseReferencePartStatusKind.Omitted } })]} />
+			);
+		}
+
+		return (
+			<UserMessage priority={0}>
+				<Document data={Buffer.from(this.props.variableValue).toString('base64')} mediaType={this.props.mimeType} />
+				{!this.props.omitReferences && (
+					<references value={[new PromptReference(this.props.variableName ? { variableName: this.props.variableName, value: uri } : uri)]} />
+				)}
+			</UserMessage>
+		);
+	}
 }
 
 const diagnosticSeverityMap: { [K in DiagnosticSeverity]: string } = {

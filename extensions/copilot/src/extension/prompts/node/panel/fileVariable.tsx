@@ -164,6 +164,41 @@ export class FileVariable extends PromptElement<FileVariableProps, unknown> {
 			}
 		}
 
+		if (/\.((mp4)|(webm))$/i.test(uri.path)) {
+			if (!this.promptEndpoint.supportsVideo) {
+				if (this.props.omitReferences) {
+					return undefined;
+				}
+				const options = { status: { description: l10n.t("{0} does not support video.", this.promptEndpoint.model), kind: ChatResponseReferencePartStatusKind.Omitted } };
+				return (
+					<>
+						<references value={[new PromptReference(this.props.variableName ? { variableName: this.props.variableName, value: uri } : uri, undefined, options)]} />
+					</>
+				);
+			}
+
+			try {
+				const buffer = await this.fileService.readFile(uri);
+				const mimeType = /\.webm$/i.test(uri.path) ? 'video/webm' : 'video/mp4';
+				return (
+					<UserMessage priority={0}>
+						<Document data={Buffer.from(buffer).toString('base64')} mediaType={mimeType} />
+						{!this.props.omitReferences && <references value={[new PromptReference(this.props.variableName ? { variableName: this.props.variableName, value: uri } : uri)]} />}
+					</UserMessage>
+				);
+			} catch (err) {
+				if (this.props.omitReferences) {
+					return undefined;
+				}
+				const options = { status: { description: l10n.t("Failed to read video file."), kind: ChatResponseReferencePartStatusKind.Omitted } };
+				return (
+					<>
+						<references value={[new PromptReference(this.props.variableName ? { variableName: this.props.variableName, value: uri } : uri, undefined, options)]} />
+					</>
+				);
+			}
+		}
+
 		const binary = await hexdumpIfBinary(this.fileService, uri, { openTextDocuments: this.workspaceService.textDocuments });
 		if (binary) {
 			return <BinaryFileHexdump uri={uri} data={binary.data} variableName={this.props.variableName} description={this.props.description} omitReferences={this.props.omitReferences} />;
