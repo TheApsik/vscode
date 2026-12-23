@@ -38,6 +38,18 @@ interface QueueEntry {
 }
 
 const QUEUE_FILENAME = 'reset-requests.jsonl';
+const DIAGNOSTIC_LOG_FILENAME = 'reset-diagnostic.log';
+
+/** Append one timestamped JSONL diagnostic line; best-effort, never throws. */
+async function diagnosticLog(queueDir: string, event: string, fields: Record<string, unknown> = {}): Promise<void> {
+	try {
+		await fs.appendFile(path.join(queueDir, DIAGNOSTIC_LOG_FILENAME), JSON.stringify({
+			ts: new Date().toISOString(), source: 'reset-bridge', event, ...fields,
+		}) + '\n', 'utf8');
+	} catch {
+		// Diagnostics must never break delivery.
+	}
+}
 
 function resolveQueueDir(): string | undefined {
 	const configured = vscode.workspace.getConfiguration('resetBridge').get<string>('queueDir');
@@ -71,8 +83,9 @@ function isLocalSessionUri(uri: string): boolean {
 	return uri.startsWith('vscode-chat-session://local/');
 }
 
-async function dispatch(entry: QueueEntry): Promise<void> {
+async function dispatch(entry: QueueEntry, queueDir: string): Promise<void> {
 	const target = entry.target;
+	await diagnosticLog(queueDir, 'dispatch_start', { entryId: entry.id, kind: entry.kind, target, message: entry.message, requestId: entry.requestId });
 	if (entry.kind === 'new-session') {
 		// No resource to open: the command allocates a new session of the
 		// requesting session's type. Bare ids are local sessions.
@@ -102,14 +115,17 @@ async function dispatch(entry: QueueEntry): Promise<void> {
 		// creation settle; polling would be better, but the extension has
 		// no API to observe the active widget.
 		await vscode.commands.executeCommand('workbench.action.chat.openSessionInSidebar', resource.toJSON());
+		await diagnosticLog(queueDir, 'local_session_opened', { entryId: entry.id, target });
 		await new Promise(resolve => setTimeout(resolve, 500));
 		await vscode.commands.executeCommand('workbench.action.chat.sendPrompt', entry.message);
+		await diagnosticLog(queueDir, 'local_sendPrompt_done', { entryId: entry.id, target });
 		return;
 	}
 	await vscode.commands.executeCommand(
 		`workbench.action.chat.openSessionWithPrompt.${sessionTypeFromUri(target)}`,
 		{ resource: resource.toJSON(), prompt: entry.message }
 	);
+	await diagnosticLog(queueDir, 'dispatch_done', { entryId: entry.id, kind: entry.kind, target });
 }
 
 async function readEntries(queueFile: string): Promise<QueueEntry[]> {
@@ -159,14 +175,17 @@ async function drainQueue(queueDir: string): Promise<void> {
 	// registered yet (chat contributions activate lazily), silently losing
 	// the follow-up message.
 	const remaining: QueueEntry[] = [];
+	await diagnosticLog(queueDir, 'drain', { count: entries.length });
 	for (const entry of entries) {
 		try {
-			await dispatch(entry);
+			await dispatch(entry, queueDir);
 		} catch (error) {
 			console.error(`[reset-bridge] Failed to deliver entry ${entry.id}:`, error);
+			await diagnosticLog(queueDir, 'dispatch_error', { entryId: entry.id, kind: entry.kind, target: entry.target, error: String(error) });
 			remaining.push(entry);
 		}
 	}
+	await diagnosticLog(queueDir, 'drain_done', { remaining: remaining.length });
 	if (remaining.length !== entries.length) {
 		await rewriteRemaining(queueFile, remaining);
 	}
@@ -179,6 +198,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		return;
 	}
 	const intervalMs = vscode.workspace.getConfiguration('resetBridge').get<number>('pollIntervalMs', 2000);
+	void diagnosticLog(queueDir, 'activated', { queueDir, pollIntervalMs: intervalMs });
 	const timer = setInterval(() => { void drainQueue(queueDir); }, intervalMs);
 	context.subscriptions.push({ dispose: () => clearInterval(timer) });
 	void drainQueue(queueDir);
