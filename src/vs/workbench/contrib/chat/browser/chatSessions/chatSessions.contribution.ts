@@ -490,21 +490,34 @@ export class ChatSessionsService extends Disposable implements IChatSessionsServ
 				// `selectedModel` from the default/auto model on first bind,
 				// so reading it after openSession can return the fallback
 				// instead of the model the session was created with.
-				const restoredModelId = ref.object.inputModel.state.get()?.selectedModel?.identifier;
+				const restoredState = ref.object.inputModel.state.get();
+				const restoredModelId = restoredState?.selectedModel?.identifier;
+				// Preserve the session's mode too: without modeInfo,
+				// sendRequestInternal defaults to ChatModeKind.Ask, and
+				// getDefaultAgent(location, Ask) picks github.copilot.default
+				// instead of the agent-mode github.copilot.editsAgent, so
+				// the follow-up is answered by a different agent (and, with
+				// no tools, gives up and asks which logs to check). Builtin
+				// modes (ask/edit/agent) need only kind + isBuiltin; custom
+				// modes keep their instructions from the last request.
+				const persistedMode = restoredState?.mode;
+				const modeInfo = persistedMode?.kind
+					? { kind: persistedMode.kind, isBuiltin: true, modeInstructions: undefined, telemetryModeId: persistedMode.kind, applyCodeBlockSuggestionId: undefined }
+					: ref.object.getRequests().at(-1)?.modeInfo;
 				await widgetService.openSession(sessionResource, ChatViewPaneTarget);
 				try {
 					const promptFile = await resolvePromptSlashCommand(options.prompt, sessionResource, customizationHarnessService, toolsService);
 					const attachedContext = promptFile ? [promptFile] : undefined;
 					// Send exactly like the widget's _acceptInput does: pass
-					// the session's own model explicitly. Without
-					// userSelectedModelId the agent resolves a model on its
-					// own (Auto routing -> e.g. MAI Code 2 Flash) instead of
-					// the model the session was created with (e.g. Muse).
-					// No agentIdSilent either: 'local' is a session type,
-					// not a chat agent id.
+					// the session's own model explicitly (without
+					// userSelectedModelId the agent auto-routes, e.g. MAI
+					// Code 2 Flash) and its modeInfo (without it the send
+					// defaults to Ask). No agentIdSilent either: 'local' is
+					// a session type, not a chat agent id.
 					const result = await chatService.sendRequest(sessionResource, options.prompt, {
 						attachedContext,
 						...(restoredModelId ? { userSelectedModelId: restoredModelId } : {}),
+						...(modeInfo ? { modeInfo } : {}),
 					});
 					if (result.kind === 'queued') {
 						await result.deferred;
