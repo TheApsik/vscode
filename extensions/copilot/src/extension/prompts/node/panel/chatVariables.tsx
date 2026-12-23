@@ -205,6 +205,7 @@ export async function renderChatVariables(chatVariables: ChatVariablesCollection
 			: FilePathMode.None;
 	for (const variable of chatVariables) {
 		const { uniqueName: variableName, value: variableValue, reference } = variable;
+		console.log(`[VIDEO-DEBUG] renderChatVariables name=${variableName} valueType=${variableValue instanceof ChatReferenceBinaryData ? `ChatReferenceBinaryData(${variableValue.mimeType})` : URI.isUri(variableValue) ? `Uri(${variableValue.toString()})` : typeof variableValue}`);
 		if (isInstructionFile(variable.reference) || isCustomizationsIndex(variable.reference) || isPromptFile(variable.reference)) { // instructions and index are handled in the `CustomInstructions` element, prompt file as part of the UserQuery
 			continue;
 		}
@@ -300,6 +301,7 @@ class Video extends PromptElement<VideoProps, void> {
 
 	override async render(_state: void, _sizing: PromptSizing): Promise<PromptPiece<any, any> | undefined> {
 		const uri = this.props.reference ?? Uri.parse('Attached Video');
+		console.log(`[VIDEO-DEBUG] Video element render name=${this.props.variableName} mimeType=${this.props.mimeType} bytes=${this.props.variableValue.length} supportsVideo=${this.promptEndpoint.supportsVideo}`);
 		if (!this.promptEndpoint.supportsVideo) {
 			if (this.props.omitReferences) {
 				return undefined;
