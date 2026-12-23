@@ -4671,6 +4671,19 @@ export class ChatWidget extends Disposable implements IChatWidget {
 			this.viewModel.model.setCheckpoint(undefined);
 		}
 
+		// [VIDEO-DEBUG] Send moment: dump the exact message content and attachment entries
+		// as they are about to go to chatService.sendRequest, before any handler can drop them.
+		this.logService.info(`[VIDEO-DEBUG] _acceptInput SEND inputValue=${JSON.stringify(inputValue)} session=${this.viewModel.sessionResource.toString()} model=${selectedModelRequestOptions?.userSelectedModelId ?? '(unset)'} attachedContext=${JSON.stringify(requestInputs.attachedContext.asArray().map(a => ({
+			kind: a.kind,
+			name: a.name,
+			fullName: a.fullName,
+			valueKind: Array.isArray(a.value) ? 'array' : a.value instanceof URI ? 'URI' : typeof a.value,
+			valueUri: a.value instanceof URI ? a.value.toString() : undefined,
+			valueBytes: a.value && typeof a.value === 'object' && (a.value as { byteLength?: number }).byteLength !== undefined ? (a.value as { byteLength: number }).byteLength : undefined,
+			mimeType: (a as { mimeType?: string }).mimeType,
+			isPasted: (a as { isPasted?: boolean }).isPasted,
+			references: a.references?.map(r => URI.isUri(r.reference) ? r.reference.toString() : String(r.reference)),
+		})))}`);
 		// Expand directory attachments: extract images as binary entries
 		const resolvedImageVariables = await this._resolveDirectoryImageAttachments(requestInputs.attachedContext.asArray());
 		if (this.isSubmissionBlockedByManagedSettingsRefresh()) {
