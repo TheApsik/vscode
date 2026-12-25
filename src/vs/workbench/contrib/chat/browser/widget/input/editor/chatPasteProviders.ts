@@ -37,7 +37,7 @@ import { fromRelativeRange } from '../../../../common/attachments/chatInlineAtta
 import { IChatPasteTarget, IChatPasteTargetService } from '../../../chat.js';
 import { getAddedImageIds, IChatUserImageAttachmentService } from '../../../attachments/chatUserImageAttachments.js';
 import { chatInputSchemes, isChatInputModel, ChatConfiguration } from '../../../../common/constants.js';
-import { cleanupOldImages, createFileForMedia, resizeImage } from '../../../chatImageUtils.js';
+import { cleanupOldMedia, createFileForMedia, resizeImage } from '../../../chatMediaUtils.js';
 
 const COPY_MIME_TYPES = 'application/vnd.code.additional-editor-data';
 export const pastedTextArtifactDefaultMinLength = 10000;
@@ -59,7 +59,7 @@ interface ResolvedSymbolReference {
 }
 
 export class PasteImageProvider implements DocumentPasteEditProvider {
-	private readonly imagesFolder: URI;
+	private readonly mediaFolder: URI;
 
 	public readonly kind = new HierarchicalKind('chat.attach.image');
 	public readonly providedPasteEditKinds = [this.kind];
@@ -75,8 +75,8 @@ export class PasteImageProvider implements DocumentPasteEditProvider {
 		@IEnvironmentService private readonly environmentService: IEnvironmentService,
 		@ILogService private readonly logService: ILogService,
 	) {
-		this.imagesFolder = joinPath(this.environmentService.workspaceStorageHome, 'vscode-chat-images');
-		cleanupOldImages(this.fileService, this.logService, this.imagesFolder,);
+		this.mediaFolder = joinPath(this.environmentService.workspaceStorageHome, 'vscode-chat-images');
+		cleanupOldMedia(this.fileService, this.logService, this.mediaFolder,);
 	}
 
 	async provideDocumentPasteEdits(model: ITextModel, ranges: readonly IRange[], dataTransfer: IReadonlyVSDataTransfer, context: DocumentPasteContext, token: CancellationToken): Promise<DocumentPasteEditsSession | undefined> {
@@ -119,9 +119,9 @@ export class PasteImageProvider implements DocumentPasteEditProvider {
 			return;
 		}
 
-		const tempDisplayName = getPastedImageName(imageFile, target.attachments.map(attachment => attachment.name));
+		const tempDisplayName = getPastedMediaName(imageFile, target.attachments.map(attachment => attachment.name));
 
-		const fileReference = await createFileForMedia(this.fileService, this.imagesFolder, currClipboard, mimeType);
+		const fileReference = await createFileForMedia(this.fileService, this.mediaFolder, currClipboard, mimeType);
 		if (token.isCancellationRequested || !fileReference) {
 			return;
 		}
@@ -150,15 +150,16 @@ export class PasteImageProvider implements DocumentPasteEditProvider {
 }
 
 /**
- * Names a pasted image after the file it was pasted from (e.g. a file copied in the OS file
- * manager or a screenshot tool that saves to disk), or "Pasted Image" for raw clipboard data.
- * A counter before the extension keeps the name unique among the existing attachments.
+ * Names a pasted media item (image or video) after the file it was pasted from (e.g. a file
+ * copied in the OS file manager or a screenshot tool that saves to disk), or "Pasted Image"
+ * for raw clipboard data. A counter before the extension keeps the name unique among the
+ * existing attachments.
  */
-export function getPastedImageName(file: IDataTransferFile | undefined, existingNames: readonly string[]): string {
+export function getPastedMediaName(file: IDataTransferFile | undefined, existingNames: readonly string[], fallbackName?: string): string {
 	// Raw clipboard images have a generic name such as "image.png" and no uri. Use the name rather than
 	// the uri's basename: the uri is parsed from a native path, so it breaks on Windows paths and on '#'.
 	const fileName = file?.uri ? file.name : '';
-	const baseName = fileName || localize('pastedImageName', 'Pasted Image');
+	const baseName = fileName || fallbackName || localize('pastedImageName', 'Pasted Image');
 	const extension = extname(fileName);
 	const stem = baseName.slice(0, baseName.length - extension.length);
 
@@ -170,7 +171,7 @@ export function getPastedImageName(file: IDataTransferFile | undefined, existing
 }
 
 export class PasteVideoProvider implements DocumentPasteEditProvider {
-	private readonly videosFolder: URI;
+	private readonly mediaFolder: URI;
 
 	public readonly kind = new HierarchicalKind('chat.attach.video');
 	public readonly providedPasteEditKinds = [this.kind];
@@ -185,8 +186,8 @@ export class PasteVideoProvider implements DocumentPasteEditProvider {
 		@IEnvironmentService private readonly environmentService: IEnvironmentService,
 		@ILogService private readonly logService: ILogService,
 	) {
-		this.videosFolder = joinPath(this.environmentService.workspaceStorageHome, 'vscode-chat-videos');
-		// Do NOT call cleanupOldImages here: unlike images, videos are kept as
+		this.mediaFolder = joinPath(this.environmentService.workspaceStorageHome, 'vscode-chat-videos');
+		// Do NOT call cleanupOldMedia here: unlike images, videos are kept as
 		// references for the attachment pill's preview and for restoreAttachments,
 		// so deleting the folder (e.g. when its children all look "old" or when
 		// the folder was never created by an earlier build) breaks preview.
@@ -227,8 +228,8 @@ export class PasteVideoProvider implements DocumentPasteEditProvider {
 			return;
 		}
 
-		const tempDisplayName = getPastedImageName(videoFile, target.attachments.map(attachment => attachment.name));
-		const fileReference = await createFileForMedia(this.fileService, this.videosFolder, currClipboard, mimeType);
+		const tempDisplayName = getPastedMediaName(videoFile, target.attachments.map(attachment => attachment.name), localize('pastedVideoName', 'Pasted Video'));
+		const fileReference = await createFileForMedia(this.fileService, this.mediaFolder, currClipboard, mimeType);
 		if (token.isCancellationRequested || !fileReference) {
 			return;
 		}
@@ -249,7 +250,7 @@ export class PasteVideoProvider implements DocumentPasteEditProvider {
 }
 
 async function getVideoAttachContext(data: Uint8Array, mimeType: string, token: CancellationToken, displayName: string, resource: URI): Promise<IChatRequestVariableEntry | undefined> {
-	const videoHash = await imageToHash(data);
+	const videoHash = await hashMedia(data);
 	if (token.isCancellationRequested) {
 		return undefined;
 	}
@@ -267,7 +268,7 @@ async function getVideoAttachContext(data: Uint8Array, mimeType: string, token: 
 }
 
 async function getImageAttachContext(data: Uint8Array, mimeType: string, token: CancellationToken, displayName: string, resource: URI): Promise<IChatRequestVariableEntry | undefined> {
-	const imageHash = await imageToHash(data);
+	const imageHash = await hashMedia(data);
 	if (token.isCancellationRequested) {
 		return undefined;
 	}
@@ -284,7 +285,7 @@ async function getImageAttachContext(data: Uint8Array, mimeType: string, token: 
 	};
 }
 
-export async function imageToHash(data: Uint8Array): Promise<string> {
+export async function hashMedia(data: Uint8Array): Promise<string> {
 	const hashBuffer = await crypto.subtle.digest('SHA-256', data);
 	const hashArray = Array.from(new Uint8Array(hashBuffer));
 	return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');

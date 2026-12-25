@@ -256,17 +256,42 @@
 	pointer-events: none;
 }
 
-/* Video thumbnail: play icon centered in a dark background */
+/* Video thumbnail: the first frame fills it, with the play icon on top */
 .image-carousel-editor .thumbnail.video-thumbnail {
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	background: var(--vscode-editor-background);
+	position: relative;
 }
 
+.image-carousel-editor .thumbnail-video-frame {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	pointer-events: none;
+}
+
+/* Play icon over a translucent black circle, like the video thumbnails in chat */
 .image-carousel-editor .thumbnail-play-icon {
-	font-size: 20px;
-	color: var(--vscode-descriptionForeground);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--vscode-cornerRadius-circle);
+	background-color: rgba(0, 0, 0, 0.55);
+	/* The codicon inherits `color` from its parent span, not from the
+	   badge itself, so set it on the inner icon as well. */
+	color: #fff !important;
+	font-size: var(--vscode-codiconFontSize);
+	z-index: 1;
+}
+
+.image-carousel-editor .thumbnail-play-icon .codicon {
+	color: #fff !important;
 }
 
 /* Visually hidden but available to screen readers */

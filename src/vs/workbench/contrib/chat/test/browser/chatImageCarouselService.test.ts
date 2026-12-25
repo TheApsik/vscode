@@ -26,7 +26,7 @@ import { IChatToolInvocationSerialized } from '../../common/chatService/chatServ
 import { getChatMarkdownImageId } from '../../common/chatImageExtraction.js';
 import { IChatSessionsService } from '../../common/chatSessionsService.js';
 import { ChatResponseResource } from '../../common/model/chatModel.js';
-import { IChatRequestVariableEntry, IImageVariableEntry } from '../../common/attachments/chatVariableEntries.js';
+import { IChatRequestVariableEntry, IImageVariableEntry, IVideoVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 import { IChatRequestViewModel, IChatResponseViewModel, IChatViewModel } from '../../common/model/chatViewModel.js';
 import { ToolDataSource } from '../../common/tools/languageModelToolsService.js';
 
@@ -81,6 +81,18 @@ suite('ChatImageCarouselService helpers', () => {
 			name: 'cat.png',
 			value,
 			mimeType: 'image/png',
+			...rest,
+		};
+	}
+
+	function makeVideoVariableEntry(overrides: Partial<IVideoVariableEntry> & Pick<IVideoVariableEntry, 'value'>): IVideoVariableEntry {
+		const { value, ...rest } = overrides;
+		return {
+			id: 'video-1',
+			kind: 'video',
+			name: 'clip.mp4',
+			value,
+			mimeType: 'video/mp4',
 			...rest,
 		};
 	}
@@ -266,6 +278,17 @@ suite('ChatImageCarouselService helpers', () => {
 				title: 'Element Screenshot.png',
 			});
 		});
+
+		test('uses the mime type override for media without a resource, such as a restored video', () => {
+			const uri = URI.from({ scheme: Schemas.data, path: 'video-1/clip.mp4' });
+			const data = new Uint8Array([1, 2, 3]);
+			assert.deepStrictEqual(buildSingleImageArgs(uri, data, 'video/mp4'), {
+				name: 'clip.mp4',
+				mimeType: 'video/mp4',
+				data,
+				title: 'clip.mp4',
+			});
+		});
 	});
 
 	suite('collectCarouselSections', () => {
@@ -317,6 +340,28 @@ suite('ChatImageCarouselService helpers', () => {
 				mimeType: 'image/png',
 				data: [1, 2, 3],
 			});
+		});
+
+		test('collects video attachments alongside images', async () => {
+			const attachments = [
+				makeImageVariableEntry({ id: 'img-1', name: 'first.png', value: new Uint8Array([1]) }),
+				makeVideoVariableEntry({ id: 'video-1', name: 'clip.mp4', value: new Uint8Array([2]) }),
+				makeVideoVariableEntry({ id: 'video-2', name: 'restored.webm', value: undefined, mimeType: 'video/webm', references: [{ reference: URI.file('/restored.webm'), kind: 'reference' }] }),
+			];
+
+			const result = await collectCarouselSections([], async () => new Uint8Array(), { text: '', attachments });
+
+			assert.deepStrictEqual(result.map(section => ({
+				...section,
+				images: section.images.map(image => ({ id: image.id, name: image.name, mimeType: image.mimeType, data: image.data ? [...image.data] : undefined, uri: image.uri?.toString(), caption: image.caption })),
+			})), [{
+				title: 'Current Input',
+				images: [
+					{ id: 'data:img-1/first.png', name: 'first.png', mimeType: 'image/png', data: [1], uri: undefined, caption: undefined },
+					{ id: 'data:video-1/clip.mp4', name: 'clip.mp4', mimeType: 'video/mp4', data: [2], uri: undefined, caption: undefined },
+					{ id: 'file:///restored.webm', name: 'restored.webm', mimeType: 'video/webm', data: undefined, uri: 'file:///restored.webm', caption: undefined },
+				],
+			}]);
 		});
 
 		test('collects all current input image attachments', async () => {
@@ -783,6 +828,28 @@ suite('ChatImageCarouselService helpers', () => {
 				requestedChats: [[sessionResource]],
 				commands: [['workbench.action.chat.openImageInCarousel', buildCollectionArgs(sections, 1, sessionResource)]],
 			});
+		});
+
+		test('opens a restored video from its bytes when no file was found for it', async () => {
+			// Restored from the session, a video has bytes but no reference file,
+			// so the widget passes a data-scheme resource. It must open as a
+			// single video, not fail reading the data-scheme URI as a file.
+			const data = new Uint8Array([1, 2, 3]);
+			const clicked = URI.from({ scheme: Schemas.data, path: 'video-1/clip.mp4' });
+			const executeCommand = sinon.stub().resolves();
+			const service = new ChatImageCarouselService(
+				upcastPartial<IChatWidgetService>({ lastFocusedWidget: undefined }),
+				upcastPartial<ICommandService>({ executeCommand }),
+				upcastPartial<IFileService>({ readFile: async () => { throw new Error('Bytes are in memory'); } }),
+				upcastPartial<IChatSessionsService>({}),
+				new ChatAttachmentWidgetRegistry(),
+			);
+			await service.openCarouselAtResource(clicked, data, { mimeType: 'video/mp4' });
+
+			assert.deepStrictEqual(executeCommand.args, [[
+				'workbench.action.chat.openImageInCarousel',
+				buildSingleImageArgs(clicked, data, 'video/mp4'),
+			]]);
 		});
 
 		test('keeps the artifact gallery when its chat widget is not available', async () => {

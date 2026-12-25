@@ -53,7 +53,7 @@ import { IExtensionService, nullExtensionDescription } from '../../../../../serv
 import { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
 import { IViewsService } from '../../../../../services/views/common/viewsService.js';
 import { IWorkspaceEditingService } from '../../../../../services/workspaces/common/workspaceEditing.js';
-import { InMemoryTestFileService, mock, TestChatEntitlementService, TestContextService, TestExtensionService, TestStorageService } from '../../../../../test/common/workbenchTestServices.js';
+import { InMemoryTestFileService, mock, TestChatEntitlementService, TestContextService, TestExtensionService, TestLifecycleService, TestStorageService } from '../../../../../test/common/workbenchTestServices.js';
 import { IMcpService } from '../../../../mcp/common/mcpTypes.js';
 import { TestMcpService } from '../../../../mcp/test/common/testMcpService.js';
 import { AgentHostCompletionReferenceKind, ChatPasteAttachmentMetadata, IChatRequestVariableEntry, toAgentHostCompletionVariableEntry, toPasteVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
@@ -250,7 +250,7 @@ suite('ChatService', () => {
 		instantiationService.stub(IAgentHostConnectionsService, { resolveSessionResourceIdentity: () => undefined });
 		instantiationService.stub(ILanguageModelsService, new NullLanguageModelsService());
 		instantiationService.stub(IEnvironmentService, { workspaceStorageHome: URI.file('/test/path/to/workspaceStorage') });
-		instantiationService.stub(ILifecycleService, { onWillShutdown: Event.None });
+		instantiationService.stub(ILifecycleService, testDisposables.add(new TestLifecycleService()));
 		instantiationService.stub(IWorkspaceEditingService, { onDidEnterWorkspace: Event.None });
 		instantiationService.stub(IChatDebugService, testDisposables.add(new ChatDebugServiceImpl(new TestConfigurationService(), contextKeyService)));
 		instantiationService.stub(IChatOpenDiagnosticsService, testDisposables.add(new ChatOpenDiagnosticsService(new NullLogService())));
@@ -7795,6 +7795,39 @@ suite('ChatService', () => {
 		);
 
 		// Clean up
+		ref.dispose();
+	});
+
+	test('onWillSaveState during shutdown persists in-flight thinking and tool parts', async () => {
+		const fileService = createInMemoryFileService(testDisposables, Schemas.file);
+		instantiationService.stub(IFileService, fileService);
+		const testService = createChatService();
+		const storageService = instantiationService.get(IStorageService) as TestStorageService;
+		const lifecycleService = instantiationService.get(ILifecycleService) as TestLifecycleService;
+		const ref = testService.startNewLocalSession(ChatAgentLocation.Chat);
+		const model = ref.object as ChatModel;
+		const request = model.addRequest({ parts: [], text: 'hello world' }, { variables: [] }, 0);
+		const toolInvocation = new ChatToolInvocation({ invocationMessage: 'Reading a.ts' }, { id: 'read_file', displayName: 'Read file', modelDescription: 'Read file', source: ToolDataSource.Internal }, 'tool-call-1', undefined, {});
+		model.acceptResponseProgress(request, { kind: 'thinking', id: 'thinking-1', value: 'Reasoning before the reset' });
+		model.acceptResponseProgress(request, toolInvocation);
+		model.acceptResponseProgress(request, { kind: 'markdownContent', content: new MarkdownString('Partial answer') });
+
+		// Shutdown order (see RemoteStorageService.close): onWillSaveState fires
+		// first, then onWillShutdown joins the write. The parts above must land
+		// in the session log even though the response is still Pending.
+		storageService.testEmitWillSaveState(WillSaveStateReason.SHUTDOWN);
+		lifecycleService.fireShutdown();
+		await Promise.all(lifecycleService.shutdownJoiners);
+
+		const sessionId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
+		assert.ok(sessionId);
+		const sessionLog = await fileService.readFile(URI.joinPath(testService.getChatStorageFolder(), `${sessionId}.jsonl`));
+		const session = new ChatSessionOperationLog().read(sessionLog.value);
+		const parts = session.requests[0].response ?? [];
+		assert.deepStrictEqual(parts.map(part => 'kind' in part ? (part as { kind: string }).kind : 'markdownContent'), ['thinking', 'toolInvocationSerialized', 'markdownContent']);
+		assert.strictEqual((parts[0] as { value: string }).value, 'Reasoning before the reset');
+		assert.strictEqual((parts[1] as { toolCallId: string }).toolCallId, 'tool-call-1');
+
 		ref.dispose();
 	});
 

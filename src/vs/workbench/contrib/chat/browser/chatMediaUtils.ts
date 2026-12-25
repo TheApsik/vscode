@@ -100,15 +100,17 @@ function isValidBase64(str: string): boolean {
 	return str.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(str);
 }
 
-export async function createFileForMedia(fileService: IFileService, imagesFolder: URI, dataTransfer: Uint8Array, mimeType: string): Promise<URI | undefined> {
-	const exists = await fileService.exists(imagesFolder);
+/** Persists pasted media (image or video) to `mediaFolder`, named after its media type (`image-<ts>.<ext>` / `video-<ts>.<ext>`). */
+export async function createFileForMedia(fileService: IFileService, mediaFolder: URI, dataTransfer: Uint8Array, mimeType: string): Promise<URI | undefined> {
+	const exists = await fileService.exists(mediaFolder);
 	if (!exists) {
-		await fileService.createFolder(imagesFolder);
+		await fileService.createFolder(mediaFolder);
 	}
 
 	const ext = mimeType.split('/')[1] || 'png';
-	const filename = `image-${Date.now()}.${ext}`;
-	const fileUri = joinPath(imagesFolder, filename);
+	const prefix = mimeType.startsWith('video/') ? 'video' : 'image';
+	const filename = `${prefix}-${Date.now()}.${ext}`;
+	const fileUri = joinPath(mediaFolder, filename);
 
 	const buffer = VSBuffer.wrap(dataTransfer);
 	await fileService.writeFile(fileUri, buffer);
@@ -116,14 +118,15 @@ export async function createFileForMedia(fileService: IFileService, imagesFolder
 	return fileUri;
 }
 
-export async function cleanupOldImages(fileService: IFileService, logService: ILogService, imagesFolder: URI): Promise<void> {
-	const exists = await fileService.exists(imagesFolder);
+/** Deletes media files in `mediaFolder` older than 7 days (name must carry a timestamp). */
+export async function cleanupOldMedia(fileService: IFileService, logService: ILogService, mediaFolder: URI): Promise<void> {
+	const exists = await fileService.exists(mediaFolder);
 	if (!exists) {
 		return;
 	}
 
 	const duration = 7 * 24 * 60 * 60 * 1000; // 7 days
-	const files = await fileService.resolve(imagesFolder);
+	const files = await fileService.resolve(mediaFolder);
 	if (!files.children) {
 		return;
 	}
@@ -135,13 +138,13 @@ export async function cleanupOldImages(fileService: IFileService, logService: IL
 				await fileService.del(file.resource);
 			}
 		} catch (err) {
-			logService.error('Failed to clean up old images', err);
+			logService.error('Failed to clean up old media', err);
 		}
 	}));
 }
 
 function getTimestampFromFilename(filename: string): number | undefined {
-	const match = filename.match(/image-(\d+)\./);
+	const match = filename.match(/(?:image|video)-(\d+)\./);
 	if (match) {
 		return parseInt(match[1], 10);
 	}

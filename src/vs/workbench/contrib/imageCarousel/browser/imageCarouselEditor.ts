@@ -365,9 +365,18 @@ export class ImageCarouselEditor extends EditorPane implements IImageViewerEdito
 
 				let thumbnailImage: HTMLImageElement | undefined;
 				if (isItemVideo) {
+					// Same shape as an image thumbnail: an `<img>` that shows
+					// the first frame, with the play icon over it. The frame is
+					// filled in asynchronously; the icon stays as the fallback.
+					thumbnailImage = document.createElement('img');
+					thumbnailImage.className = 'thumbnail-video-frame';
+					thumbnailImage.alt = image.name;
+					btn.appendChild(thumbnailImage);
 					const icon = h('span.codicon.codicon-play.thumbnail-play-icon');
 					icon.root.setAttribute('aria-hidden', 'true');
 					btn.appendChild(icon.root);
+					const thumbnailDisposables = this._contentDisposables.add(new DisposableStore());
+					this._fillVideoThumbnail(thumbnailImage, image, thumbnailDisposables);
 				} else {
 					const img = thumbnailImage = document.createElement('img');
 					img.className = 'thumbnail-image';
@@ -789,6 +798,120 @@ window.addEventListener("message",function(e){var m=e.data;if(m.type==="loadVide
 			return content.value.buffer;
 		}
 		return new Uint8Array(0);
+	}
+
+	/**
+	 * Fills the thumbnail's `<img>` with the video's first frame: the frame
+	 * is drawn onto a canvas downscaled to the thumbnail size, encoded as a
+	 * JPEG blob, and set as the image's `src`. Played briefly when a seek
+	 * settles without a decoded frame.
+	 */
+	private _fillVideoThumbnail(frame: HTMLImageElement, image: ICarouselImage, disposables: DisposableStore): void {
+		const video = this.window.document.createElement('video');
+		video.muted = true;
+		video.playsInline = true;
+		video.preload = 'auto';
+		video.setAttribute('aria-hidden', 'true');
+		video.tabIndex = -1;
+		// Parked in the top-left corner, visible but small: hidden or
+		// far off-screen elements are never decoded, so the frame would
+		// never be captured.
+		video.style.position = 'fixed';
+		video.style.left = '0';
+		video.style.top = '0';
+		video.style.width = '48px';
+		video.style.height = '48px';
+		video.style.opacity = '0';
+		video.style.pointerEvents = 'none';
+		this.window.document.body.appendChild(video);
+		disposables.add(toDisposable(() => { video.removeAttribute('src'); video.load(); video.remove(); }));
+		let captured = false;
+		const captureFrame = () => {
+			if (captured || disposables.isDisposed || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) {
+				return;
+			}
+			captured = true;
+			video.pause();
+			// Downscale to the thumbnail size before encoding, so the
+			// miniaturka stays small and loads like any other image.
+			const scale = Math.min(1, 48 / Math.max(video.videoWidth, video.videoHeight));
+			const canvas = this.window.document.createElement('canvas');
+			canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+			canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+			const context = canvas.getContext('2d');
+			if (!context) {
+				return;
+			}
+			context.drawImage(video, 0, 0, canvas.width, canvas.height);
+			canvas.toBlob(blob => {
+				if (!disposables.isDisposed && blob) {
+					frame.src = URL.createObjectURL(blob);
+					disposables.add(toDisposable(() => URL.revokeObjectURL(frame.src)));
+				}
+				video.remove();
+			}, 'image/jpeg', 0.85);
+		};
+		const seekToFrame = () => {
+			if (disposables.isDisposed) {
+				return;
+			}
+			// A short video may not have a frame at 0.1s; stay in bounds.
+			video.currentTime = Number.isFinite(video.duration) && video.duration > 0 ? Math.min(0.1, video.duration / 2) : 0.1;
+		};
+		disposables.add(addDisposableListener(video, 'loadedmetadata', seekToFrame));
+		disposables.add(addDisposableListener(video, 'canplay', () => {
+			if (disposables.isDisposed) {
+				return;
+			}
+			if (video.currentTime === 0) {
+				seekToFrame();
+			} else {
+				captureFrame();
+			}
+		}));
+		disposables.add(addDisposableListener(video, 'seeked', () => {
+			if (disposables.isDisposed) {
+				return;
+			}
+			// A seek may settle before any frame is decoded; play briefly so
+			// the browser decodes one, then capture on the next frame.
+			if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+				void video.play().catch(() => captureFrame());
+			} else {
+				captureFrame();
+			}
+		}));
+		disposables.add(addDisposableListener(video, 'playing', captureFrame));
+		disposables.add(addDisposableListener(video, 'canplay', captureFrame));
+		disposables.add(addDisposableListener(video, 'progress', captureFrame));
+		disposables.add(addDisposableListener(video, EventType.ERROR, () => {
+			// Unreadable video: the play icon on the dark background stays.
+			video.remove();
+		}));
+		// Last resort: if nothing decoded within a few seconds, keep the
+		// play icon rather than leaving a hidden element running forever.
+		const timeoutId = this.window.setTimeout(() => {
+			if (!disposables.isDisposed) {
+				video.pause();
+				video.remove();
+			}
+		}, 5000);
+		disposables.add(toDisposable(() => this.window.clearTimeout(timeoutId)));
+		void this._loadBlobUrl(image).then(url => {
+			if (disposables.isDisposed || !url) {
+				return;
+			}
+			video.src = url;
+			// `loadedmetadata` can fire before the listener above is attached
+			// when the blob URL is already cached; re-seek from the state.
+			if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+				if (video.currentTime === 0) {
+					seekToFrame();
+				} else {
+					captureFrame();
+				}
+			}
+		}).catch(() => { /* the play icon stays */ });
 	}
 
 	private async downloadCurrentImage(): Promise<void> {

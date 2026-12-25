@@ -9,7 +9,7 @@ import { isMarkdownString, MarkdownString } from '../../../../../base/common/htm
 import { resolvePath } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { IChatRequestVariableEntry, IImageVariableEntry } from '../../common/attachments/chatVariableEntries.js';
+import { IChatRequestVariableEntry, IImageVariableEntry, IVideoVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 import { ChatResponseResource, IChatProgressResponseContent } from '../../common/model/chatModel.js';
 import { IChatRequestViewModel, IChatResponseViewModel } from '../../common/model/chatViewModel.js';
 import { IChatContentInlineReference, IChatToolInvocationSerialized, IToolResultOutputDetailsSerialized } from '../../common/chatService/chatService.js';
@@ -101,6 +101,18 @@ function makeImageVariableEntry(overrides: Partial<IImageVariableEntry> & Pick<I
 		name: 'cat.png',
 		value,
 		mimeType: 'image/png',
+		...rest,
+	};
+}
+
+function makeVideoVariableEntry(overrides: Partial<IVideoVariableEntry> & Pick<IVideoVariableEntry, 'value'>): IVideoVariableEntry {
+	const { value, ...rest } = overrides;
+	return {
+		id: 'video-1',
+		kind: 'video',
+		name: 'clip.mp4',
+		value,
+		mimeType: 'video/mp4',
 		...rest,
 	};
 }
@@ -679,5 +691,19 @@ suite('extractImagesFromChatRequest', () => {
 
 		assert.strictEqual(result.length, 1);
 		assert.strictEqual(result[0].uri.toString(), uri.toString());
+	});
+
+	test('extracts video attachments', () => {
+		const uri = URI.file('/tmp/clip.mp4');
+		const request = makeRequest([
+			makeVideoVariableEntry({ value: new Uint8Array([1, 2, 3]), references: [{ kind: 'reference', reference: uri }] }),
+		]);
+
+		const result = extractImagesFromChatRequest(request);
+
+		assert.strictEqual(result.length, 1);
+		assert.deepStrictEqual(result[0].data && [...result[0].data.buffer], [1, 2, 3]);
+		assert.strictEqual(result[0].uri.toString(), uri.toString());
+		assert.strictEqual(result[0].mimeType, 'video/mp4');
 	});
 });

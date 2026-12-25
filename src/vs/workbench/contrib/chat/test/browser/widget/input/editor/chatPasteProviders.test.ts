@@ -26,7 +26,7 @@ import { IExtensionService } from '../../../../../../../services/extensions/comm
 import { IChatPasteTarget, IChatPasteTargetService } from '../../../../../browser/chat.js';
 import { IChatUserImageAttachmentEvent, IChatUserImageAttachmentService } from '../../../../../browser/attachments/chatUserImageAttachments.js';
 import { IChatSessionsService } from '../../../../../common/chatSessionsService.js';
-import { CHAT_ATTACHMENT_MIME_TYPE, createPastedTextArtifact, getGitHubIssueOrPullRequestAttachments, getPastedImageName, PasteImageProvider, pastedTextArtifactDefaultMinLength, PasteTextProvider } from '../../../../../browser/widget/input/editor/chatPasteProviders.js';
+import { CHAT_ATTACHMENT_MIME_TYPE, createPastedTextArtifact, getGitHubIssueOrPullRequestAttachments, getPastedMediaName, PasteImageProvider, pastedTextArtifactDefaultMinLength, PasteTextProvider } from '../../../../../browser/widget/input/editor/chatPasteProviders.js';
 import { ChatPasteAttachmentMetadata, IChatRequestVariableEntry } from '../../../../../common/attachments/chatVariableEntries.js';
 import { isSupportedChatFileScheme } from '../../../../../common/constants.js';
 import { ChatResponseResource } from '../../../../../common/model/chatModel.js';
@@ -52,10 +52,10 @@ suite('Chat Paste Providers', () => {
 		const fromDisk: IDataTransferFile = { id: '1', name: 'diagram #1.png', uri: URI.parse('C:\\Screenshots\\diagram #1.png'), data: async () => new Uint8Array() };
 		const rawBitmap: IDataTransferFile = { id: '2', name: 'image.png', uri: undefined, data: async () => new Uint8Array() };
 		assert.deepStrictEqual({
-			fromFile: getPastedImageName(fromDisk, []),
-			fromFileTaken: getPastedImageName(fromDisk, ['diagram #1.png', 'diagram #1 2.png']),
-			rawBitmap: getPastedImageName(rawBitmap, []),
-			rawBitmapTaken: getPastedImageName(rawBitmap, ['Pasted Image']),
+fromFile: getPastedMediaName(fromDisk, []),
+					fromFileTaken: getPastedMediaName(fromDisk, ['diagram #1.png', 'diagram #1 2.png']),
+					rawBitmap: getPastedMediaName(rawBitmap, []),
+					rawBitmapTaken: getPastedMediaName(rawBitmap, ['Pasted Image']),
 		}, {
 			fromFile: 'diagram #1.png',
 			fromFileTaken: 'diagram #1 3.png',

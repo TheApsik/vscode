@@ -37,6 +37,13 @@ export interface IChatImageCarouselOptions {
 	readonly includeChatImages?: boolean;
 	/** Identifies the clicked image when its resource does not, like an image that a response shows (see `getChatMarkdownImageId`). */
 	readonly imageId?: string;
+	/**
+	 * The clicked media's MIME type, used when it has no resource to derive it
+	 * from, such as a video attachment restored from the session as base64
+	 * only. Without it, the single-media fallback would read the data-scheme
+	 * resource as a PNG and try to load it as a file.
+	 */
+	readonly mimeType?: string;
 }
 
 export interface IChatImageCarouselService {
@@ -300,14 +307,14 @@ export function buildCollectionArgs(
 /**
  * Builds the single-image arguments for the carousel command.
  */
-export function buildSingleImageArgs(resource: URI, data: Uint8Array): ICarouselSingleImageArgs {
+export function buildSingleImageArgs(resource: URI, data: Uint8Array, mimeTypeOverride?: string): ICarouselSingleImageArgs {
 	let name = resource.path.split('/').pop() ?? 'image';
 	try {
 		name = decodeURIComponent(name);
 	} catch {
 		// keep raw segment if it isn't valid percent-encoding
 	}
-	const mimeType = getMediaMime(resource.path) ?? getMediaMime(name) ?? 'image/png';
+	const mimeType = mimeTypeOverride ?? getMediaMime(resource.path) ?? getMediaMime(name) ?? 'image/png';
 	return { name, mimeType, data, title: name };
 }
 
@@ -356,7 +363,7 @@ export class ChatImageCarouselService implements IChatImageCarouselService {
 		const clickedGlobalIndex = clickedById >= 0 ? clickedById : findClickedImageIndex(sections, resource, data, preferredSectionIndex);
 
 		if (clickedGlobalIndex === -1 || sections.length === 0) {
-			await this.openSingleImage(resource, data);
+			await this.openSingleImage(resource, data, options?.mimeType);
 			return;
 		}
 
@@ -364,13 +371,20 @@ export class ChatImageCarouselService implements IChatImageCarouselService {
 		await this.commandService.executeCommand(OPEN_IMAGE_CAROUSEL_COMMAND_ID, args);
 	}
 
-	private async openSingleImage(resource: URI, data?: Uint8Array): Promise<void> {
+	private async openSingleImage(resource: URI, data?: Uint8Array, mimeType?: string): Promise<void> {
 		if (!data) {
+			// A data-scheme resource stands in for media that only has bytes
+			// (see `openCarouselAtResource` callers); there is no file to read.
+			// This path is only reached when the clicked media was not found
+			// in the collected sections, so such media would otherwise fail.
+			if (resource.scheme === Schemas.data) {
+				return;
+			}
 			const content = await this.fileService.readFile(resource);
 			data = content.value.buffer;
 		}
 
-		const args = buildSingleImageArgs(resource, data);
+		const args = buildSingleImageArgs(resource, data, mimeType);
 		await this.commandService.executeCommand(OPEN_IMAGE_CAROUSEL_COMMAND_ID, args);
 	}
 

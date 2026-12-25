@@ -20,7 +20,7 @@ import { IChatResponseViewModel, IChatRequestViewModel, isRequestVM } from './mo
 import { ChatResponseResource, getAttachableImageExtension, IResponse } from './model/chatModel.js';
 import { IChatContentInlineReference, IChatMarkdownContent, IChatToolInvocation, IChatToolInvocationSerialized, IToolResultOutputDetailsSerialized, ToolConfirmKind } from './chatService/chatService.js';
 import { isToolResultInputOutputDetails, isToolResultOutputDetails, IToolResultInputOutputDetails, IToolResultOutputDetails, ToolInputOutputBase } from './tools/languageModelToolsService.js';
-import { getExplicitFileOrImageAttachmentSummary, type IChatRequestVariableEntry, isImageVariableEntry } from './attachments/chatVariableEntries.js';
+import { getExplicitFileOrImageAttachmentSummary, type IChatRequestVariableEntry, isImageVariableEntry, isVideoVariableEntry } from './attachments/chatVariableEntries.js';
 import { annotateSpecialMarkdownContent, contentRefUrl } from './widget/annotations.js';
 
 export interface IChatExtractedImage {
@@ -379,7 +379,7 @@ export function extractImagesFromChatVariables(
 ): IChatExtractedImage[] {
 	const images: IChatExtractedImage[] = [];
 	for (const variable of variables) {
-		if (!isImageVariableEntry(variable)) {
+		if (!isImageVariableEntry(variable) && !isVideoVariableEntry(variable)) {
 			continue;
 		}
 		const buffer = coerceImageBuffer(variable.value);
@@ -388,7 +388,7 @@ export function extractImagesFromChatVariables(
 		if (!buffer && !resource) {
 			continue;
 		}
-		const mimeType = variable.mimeType ?? getMediaMime(variable.name) ?? 'image/png';
+		const mimeType = variable.mimeType ?? getMediaMime(variable.name) ?? (isVideoVariableEntry(variable) ? 'video/mp4' : 'image/png');
 		const imageUri = resource ?? URI.from({ scheme: 'data', path: `${variable.id}/${encodeURIComponent(variable.name)}` });
 		images.push({
 			id: imageUri.toString(),

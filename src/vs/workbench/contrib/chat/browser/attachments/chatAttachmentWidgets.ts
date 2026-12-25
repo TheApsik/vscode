@@ -132,7 +132,7 @@ abstract class AbstractChatAttachmentWidget extends Disposable {
 		return this._onDidDelete.event;
 	}
 
-	private readonly _onDidOpen: event.Emitter<void> = this._register(new event.Emitter<void>());
+	protected readonly _onDidOpen: event.Emitter<void> = this._register(new event.Emitter<void>());
 	get onDidOpen(): event.Event<void> {
 		return this._onDidOpen.event;
 	}
@@ -1068,40 +1068,64 @@ export class VideoAttachmentWidget extends AbstractChatAttachmentWidget {
 		} else {
 			ariaLabel = localize('chat.videoAttachment', "Attached video, {0}", attachment.name);
 		}
+		if (omittedState === OmittedState.Full) {
+			this.element.classList.add('warning');
+		}
 		this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
-		this.label.setLabel(fullName);
 
 		const url = videoData ? URL.createObjectURL(new Blob([videoData as BlobPart], { type: mimeType })) : undefined;
 		const store = this._register(new DisposableStore());
 		store.add(toDisposable(() => { if (url) { URL.revokeObjectURL(url); } }));
 
 		const pill = dom.append(this.element, dom.$('div.chat-attached-context-pill'));
-		const video = dom.append(pill, dom.$<HTMLVideoElement>('video.chat-attached-context-pill-video', { src: url ?? '', controls: true, preload: 'metadata', 'aria-label': fullName, muted: true, playsinline: true }));
+		// Static thumbnail only: muted, no controls, never played inline.
+		// Activating the attachment opens the video preview in a modal editor.
+		const video = dom.append(pill, dom.$<HTMLVideoElement>('video.chat-attached-context-pill-video', { src: url ?? '', preload: 'metadata', 'aria-label': fullName, muted: true, playsinline: true }));
+		const playBadge = dom.append(pill, dom.$('span.chat-attached-context-video-play-badge', undefined, renderIcon(Codicon.play)));
+		// The codicon inherits `color` from its parent span, not from the
+		// badge itself, so set it on the inner icon as well.
+		playBadge.firstElementChild?.style.setProperty('color', '#fff');
 		const fallback = dom.append(pill, dom.$('span.chat-attached-context-video-icon', undefined, renderIcon(Codicon.fileMedia)));
-		if (url) {
+		const setVideoSrc = (nextUrl: string) => {
+			video.src = nextUrl;
 			dom.hide(fallback);
-			store.add(dom.addDisposableListener(video, dom.EventType.ERROR, () => { dom.show(fallback); }));
+			dom.show(playBadge);
+		};
+		if (url) {
+			// Bytes restored from the session (base64) are authoritative: the
+			// on-disk copy may be gone (e.g. an older build cleaned the folder
+			// or the workspace storage was reset) and must not be required.
+			dom.hide(fallback);
+			store.add(dom.addDisposableListener(video, dom.EventType.ERROR, () => { dom.hide(playBadge); dom.show(fallback); }));
 		} else if (resource) {
 			void this.fileService.readFile(resource).then(readFile => {
 				if (store.isDisposed) { return; }
 				const resourceUrl = URL.createObjectURL(new Blob([readFile.value.buffer as BlobPart], { type: mimeType }));
 				store.add(toDisposable(() => URL.revokeObjectURL(resourceUrl)));
-				video.src = resourceUrl;
-				dom.hide(fallback);
+				setVideoSrc(resourceUrl);
 			}).catch(() => {
-				// The on-disk copy may be gone (e.g. an older build cleaned the
-				// folder or the workspace storage was reset). Keep the icon
-				// fallback and surface the missing reference so the user knows
-				// the preview is unavailable rather than the attachment failing.
+				// The on-disk copy may be gone and there are no bytes to fall
+				// back on. Keep the icon fallback and surface the missing
+				// reference instead of silently breaking the preview.
 				this.logService.warn(`[Chat] Video preview file missing: ${resource.toString()}`);
 			});
 		}
+		dom.append(this.element, dom.$('span.chat-attached-context-custom-text', {}, attachment.name));
 		this.element.style.cursor = 'pointer';
 		this._register(registerOpenEditorListeners(this.element, async () => {
 			if (resource) {
-				await this.openResource(resource, { editorOptions: { preserveFocus: true } }, false, undefined);
-			} else if (video.paused) {
-				await video.play();
+				// Open the video preview in a modal editor. `openInModal` is
+				// supported by the opener service but not by
+				// `AbstractChatAttachmentWidget.openResource`, which only
+				// forwards `openToSide`/`editorOptions`, so open directly.
+				await this.openerService.open(resource, {
+					fromUserGesture: true,
+					allowContributedOpeners: true,
+					openInModal: true,
+					editorOptions: { pinned: true },
+				});
+				this._onDidOpen.fire();
+				this.element.focus();
 			}
 		}));
 	}

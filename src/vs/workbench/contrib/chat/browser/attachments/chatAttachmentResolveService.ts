@@ -28,8 +28,8 @@ import { getNotebookEditorFromEditorPane } from '../../../notebook/browser/noteb
 import { SCMHistoryItemTransferData } from '../../../scm/browser/scmHistoryChatContext.js';
 import { CHAT_ATTACHABLE_IMAGE_MIME_TYPES, CHAT_ATTACHABLE_VIDEO_MIME_TYPES, getAttachableImageExtension, isAttachableVideoMimeType } from '../../common/model/chatModel.js';
 import { IBrowserViewVariableEntry, IChatRequestVariableEntry, OmittedState, IDiagnosticVariableEntry, IDiagnosticVariableEntryFilterData, ISymbolVariableEntry, ISCMHistoryItemVariableEntry, MAX_IMAGE_ATTACHMENT_LIMIT, MAX_VIDEO_ATTACHMENT_SIZE_BYTES } from '../../common/attachments/chatVariableEntries.js';
-import { imageToHash } from '../widget/input/editor/chatPasteProviders.js';
-import { resizeImage } from '../chatImageUtils.js';
+import { hashMedia } from '../widget/input/editor/chatPasteProviders.js';
+import { resizeImage } from '../chatMediaUtils.js';
 import { BrowserViewUri } from '../../../../../platform/browserView/common/browserViewUri.js';
 import { BrowserEditorInput } from '../../../browserView/common/browserEditorInput.js';
 import { BrowserViewSharingState, IBrowserViewWorkbenchService } from '../../../browserView/common/browserView.js';
@@ -257,7 +257,7 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 
 	public resolveImageAttachContext(images: ImageTransferData[]): Promise<IChatRequestVariableEntry[]> {
 		return Promise.all(images.map(async image => ({
-			id: image.id || await imageToHash(image.data),
+			id: image.id || await hashMedia(image.data),
 			name: image.name,
 			fullName: image.resource ? image.resource.path : undefined,
 			value: await resizeImage(image.data, image.mimeType),
@@ -319,7 +319,7 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 
 	public resolveVideoAttachContext(videos: ImageTransferData[]): Promise<IChatRequestVariableEntry[]> {
 		return Promise.all(videos.map(async video => ({
-			id: video.id || await imageToHash(video.data),
+			id: video.id || await hashMedia(video.data),
 			name: video.name,
 			fullName: video.resource ? video.resource.path : undefined,
 			value: video.data,
